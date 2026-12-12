@@ -266,6 +266,11 @@
                         <i class="fa-solid fa-key w-4 text-ogt-amber"></i>
                         <span>Klucz API Gemini (Tryb Aplikacji)</span>
                     </button>
+                    <button type="button" onclick="runSystemDiagnosticsModal(); toggleHeaderMenu(false);"
+                        class="w-full text-left px-4 py-2.5 text-xs text-white hover:bg-ogt-roseDark hover:text-ogt-rose flex items-center gap-2.5 transition">
+                        <i class="fa-solid fa-vial-circle-check w-4 text-sky-400"></i>
+                        <span>Testy Diagnostyczne Systemu</span>
+                    </button>
                     <button type="button" onclick="createNewCharacterKeepSaves(); toggleHeaderMenu(false);"
                         class="w-full text-left px-4 py-2.5 text-xs text-white hover:bg-ogt-roseDark hover:text-ogt-rose flex items-center gap-2.5 transition">
                         <i class="fa-solid fa-user-plus w-4 text-ogt-roseSoft"></i>
@@ -858,6 +863,22 @@
 
     <div id="toast-banner" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-ogt-elevated border border-ogt-roseBorder text-xs font-semibold text-white shadow-2xl max-w-[90vw] text-center"></div>
 
+    <!-- MODAL TESTÓW DIAGNOSTYCZNYCH -->
+    <div id="diagnostics-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-ogt-card border border-ogt-border rounded-2xl max-w-lg w-full p-4 sm:p-5 space-y-4 shadow-2xl animate-entry max-h-[85vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-ogt-border pb-3">
+                <div>
+                    <div class="text-[10px] font-bold tracking-[0.2em] text-sky-400 uppercase">WERYFIKACJA SILNIKA I ARBITRA</div>
+                    <h3 class="font-gothic text-2xl text-white">Testy Systemu MFS</h3>
+                </div>
+                <button type="button" onclick="document.getElementById('diagnostics-modal')?.classList.add('hidden')" class="w-8 h-8 rounded-xl bg-ogt-bg border border-ogt-border text-ogt-muted hover:text-white flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div id="diagnostics-results" class="space-y-2 text-xs"></div>
+        </div>
+    </div>
+
     <!-- ===================================================================== -->
     <!-- LOGIKA APLIKACJI JAVASCRIPT (GEMINI API + POLLINATIONS FLUX + ENGINE) -->
     <!-- ===================================================================== -->
@@ -948,6 +969,7 @@
         let soundEnabled = false;
         let audioCtx = null;
         let showFullStoryHistory = false;
+        let portraitLockedForCurrentHero = false;
 
         const RACES = [
             {
@@ -1700,6 +1722,14 @@
             }
             if (silhouette) silhouette.classList.remove('hidden');
 
+            portraitLockedForCurrentHero = false;
+            const genBtn = document.getElementById('generate-portrait-btn');
+            if (genBtn) {
+                genBtn.disabled = false;
+                genBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+                genBtn.innerHTML = `<i class="fa-solid fa-palette"></i><span>Generuj portret postaci (1 próba)</span>`;
+            }
+
             setCreatorGender('male', false);
             renderRacesList();
             renderBackstoryPresets();
@@ -1921,7 +1951,7 @@
             if (!text) return '';
             if (!activeKey) return text;
             try {
-                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${activeKey}`, {
+                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${activeKey}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -2004,6 +2034,10 @@
         }
 
         async function generateCharacterPortrait() {
+            if (portraitLockedForCurrentHero && generatedPortraitDataUrl) {
+                showToast('Portret bohatera został już ustalony i zablokowany.');
+                return;
+            }
             const btn = document.getElementById('generate-portrait-btn');
             const overlay = document.getElementById('portrait-loading-overlay');
             const raceNote = document.getElementById('portrait-loading-race-note');
@@ -2023,24 +2057,33 @@
             try {
                 const activeKey = getActiveGeminiApiKey();
                 const translatedDesc = rawUserDesc ? await translatePolishPromptToEnglish(rawUserDesc, activeKey) : '';
-                const fullPrompt = `Close-up headshot portrait of a ${genderEn}, ${race.portraitPromptEn}. ${translatedDesc ? `Facial features description: ${translatedDesc}.` : 'Expressive realistic medieval fantasy face.'} Framing strictly head and neck only, set against a solid textured sky-blue / light cerulean blue painted background. Rich painterly oil brushstrokes, realistic dark fantasy RPG character portrait, no shoulders, no clothing, no text, no borders.`;
+                const fullPrompt = `Masterpiece dark fantasy character portrait painting of a ${genderEn}, ${race.portraitPromptEn}. ${translatedDesc ? `Detailed features: ${translatedDesc}.` : 'Expressive realistic medieval fantasy face with intense gaze.'} Bust-up portrait with atmospheric chiaroscuro candlelight, subtle moody dark gothic background, intricate leather or fabric collar details, painterly oil brushstrokes in the style of Baldur's Gate 3 and The Witcher concept art, sharp focus on eyes, no text, no frames, no borders.`;
                 const url = await generatePortraitWithGemini(fullPrompt);
 
                 if (url) {
                     generatedPortraitDataUrl = url;
+                    portraitLockedForCurrentHero = true;
                     if (previewImg) {
                         previewImg.src = url;
                         previewImg.classList.remove('hidden');
                     }
                     if (silhouette) silhouette.classList.add('hidden');
                     playSound('success');
-                    showToast('Portret AI bohatera został wygenerowany!');
+                    showToast('Portret AI bohatera został wygenerowany i przypisany na stałe!');
                 } else {
                     showToast('Nie udało się wygenerować obrazu — sprawdź połączenie z internetem.');
                 }
             } finally {
                 if (overlay) overlay.classList.add('hidden');
-                if (btn) btn.disabled = false;
+                if (btn) {
+                    if (portraitLockedForCurrentHero) {
+                        btn.disabled = true;
+                        btn.classList.add('opacity-60', 'cursor-not-allowed');
+                        btn.innerHTML = `<i class="fa-solid fa-lock"></i><span>Oblicze bohatera przypisane na stałe ✓</span>`;
+                    } else {
+                        btn.disabled = false;
+                    }
+                }
             }
         }
 
@@ -3287,12 +3330,12 @@
 
                 let promptEn = '';
                 if (isKeeper && keeper) {
-                    promptEn = `Close-up headshot portrait of ${keeper.portraitPromptEn}, ${keeper.racePortraitPromptEn || 'human race'}. Framing strictly head and neck only, set against a solid textured sky-blue painted background, realistic dark fantasy RPG oil portrait, no shoulders, no text.`;
+                    promptEn = `Masterpiece dark fantasy character portrait painting of ${keeper.portraitPromptEn}, ${keeper.racePortraitPromptEn || 'human race'}. Bust-up portrait with warm tavern candlelight chiaroscuro, moody dark background, painterly oil brushstrokes in the style of Baldur's Gate 3 concept art, sharp focus on eyes, no text, no borders.`;
                 } else {
                     const activeKey = getActiveGeminiApiKey();
                     const descPl = `${npc.raceName || 'Człowiek'}, ${npc.role || 'postać fantasy'}, ${npc.appearance || ''}`;
                     const translated = await translatePolishPromptToEnglish(descPl, activeKey);
-                    promptEn = `Close-up headshot portrait of a dark fantasy RPG character: ${translated}. Framing strictly head and neck only, set against a solid textured sky-blue painted background, realistic oil painting style, no shoulders, no text.`;
+                    promptEn = `Masterpiece dark fantasy RPG character portrait painting: ${translated}. Bust-up portrait with dramatic candlelight chiaroscuro, dark atmospheric background, painterly oil style like The Witcher and Baldur's Gate 3 art, sharp facial details, no text, no borders.`;
                 }
 
                 const url = await generatePortraitWithGemini(promptEn);
@@ -3345,22 +3388,36 @@
                         skillName: skName,
                         dc: 12,
                         spellUsed: sp,
-                        reason: `Użycie zdolności/zaklęcia „${sp.name}” (koszt ${cost} MP)`
+                        reason: `Rzucenie zaklęcia „${sp.name}” (koszt ${cost} MP)`
                     };
                 }
             }
 
-            // 1. Rozpoznanie adresata w bieżącej scenie
-            let targetNpcLabel = 'rozmówcy';
-            if (/nieznajom|zakapturzon|obc/i.test(lower)) targetNpcLabel = 'zakapturzonego nieznajomego';
-            else if (/kupc|kupiec|szkatuł/i.test(lower)) targetNpcLabel = 'nerwowego kupca';
-            else if (/najemni|zbrojn|straż/i.test(lower)) targetNpcLabel = 'uzbrojonych bywalców';
-            else if (/alchemi|uczony|raptularz/i.test(lower)) targetNpcLabel = 'wędrownego alchemika';
-            else if (/zwiadowc|rann|krwaw/i.test(lower)) targetNpcLabel = 'rannego zwiadowcy';
-            else if (/arystokrat|szlachcic|konsul/i.test(lower)) targetNpcLabel = 'zakapturzonego arystokraty';
-            else if (/karczmar|gospodarz/i.test(lower)) targetNpcLabel = 'gospodarza tawerny';
+            // 1. Ustalenie adresata rozmowy (gospodarz tawerny lub napotkany NPC)
+            const keeper = gameState?.chronicle?.innkeeperProfile;
+            const keeperNpc = (gameState?.npcs || []).find(n =>
+                keeper && n.secretRealName && n.secretRealName.toLowerCase() === keeper.realName.toLowerCase()
+            );
+            const targetNpcLabel = (keeperNpc && keeperNpc.nameRevealed)
+                ? keeperNpc.name
+                : (keeper ? keeper.genitive : 'rozmówcy');
 
-            // 2. Reguły dla wszystkich 25 umiejętności
+            // 2. Kontrola przeczeń ("nie o złoto", "bez targowania", "nie pytam o cenę") zanim zadziałają reguły finansowe
+            const negatedMoney = /(nie\s+(chodzi|pytam|proszę|prosiłem|prosiłam|mówię)\s+o\s+(złot|koron|pieniądz|zapłat|stawk)|nie\s+o\s+(złot|koron|pieniądz|zapłat|stawk)|bez\s+(złot|koron|targowani))/i.test(lower);
+            const asksForExplanation = /(wyjaśni|wytłumacz|powiedz\s+(mi\s+)?(coś\s+)?więcej|szczegół|o\s+co\s+chodzi|na\s+temat\s+(tego\s+)?zleceni|dlaczego|po\s+co)/i.test(lower);
+
+            if (negatedMoney || (asksForExplanation && !/ile\s+(płacisz|zapłacisz|dajesz|koron|złot)|zaliczk|podwójn\s+stawk/i.test(lower))) {
+                return {
+                    isNoRoll: true,
+                    skillId: 'perswazja',
+                    skillName: 'Swobodna rozmowa',
+                    dc: 0,
+                    isExplanationRequest: true,
+                    reason: `Prośba o wyjaśnienie szczegółów od ${targetNpcLabel}`
+                };
+            }
+
+            // 3. Reguły dla wszystkich 25 umiejętności (wyłącznie przy jednoznacznej intencji!)
             const rules = [
                 { keywords: ['zastrasz', 'groź', 'pogroź', 'warknij', 'pięścią w stół', 'pięścią w blat', 'wymuś', 'rozkaz', 'nie ruszaj', 'siadaj', 'pożałuj'], skillId: 'zastraszanie', skillName: 'Zastraszanie', dc: 13, reason: `Próba zastraszenia ${targetNpcLabel}` },
                 { keywords: ['łuk', 'kuszą', 'kusz', 'strzel', 'bełt', 'rzucam sztylet', 'ciskam nożem'], skillId: 'bron_dystansowa', skillName: 'Broń dystansowa', dc: 13, reason: 'Atak dystansowy wymagający pewnej ręki' },
@@ -3384,9 +3441,9 @@
                 { keywords: ['śpiew', 'ballad', 'zagraj', 'występ', 'recytuj', 'odwróć uwagę tłum', 'żongl'], skillId: 'wystepy', skillName: 'Występy', dc: 12, reason: 'Publiczny występ odwracający uwagę lub zjednujący tłum' },
                 { keywords: ['kłam', 'skłam', 'oszuk', 'zmyśl', 'udaj', 'blef', 'podaj się', 'fałszyw'], skillId: 'oszustwo', skillName: 'Oszustwo', dc: 13, reason: `Próba wprowadzenia ${targetNpcLabel} w błąd` },
                 { keywords: ['uwiedź', 'flirt', 'komplement', 'uśmiechnij się zalotnie', 'oczko', 'pocał', 'oczaruj'], skillId: 'uwodzenie', skillName: 'Uwodzenie', dc: 13, reason: `Próba oczarowania ${targetNpcLabel}` },
-                { keywords: ['targuj', 'zniżk', 'taniej', 'cena', 'stawk', 'zapłat', 'zaliczk', 'złot', 'koron', 'ile płacisz', 'podwójn'], skillId: 'targowanie', skillName: 'Targowanie', dc: 12, reason: `Negocjacje finansowe z ${targetNpcLabel}` },
+                { keywords: ['targuj', 'zniżk', 'taniej', 'wyższą stawk', 'większą zapłat', 'zaliczk', 'ile płacisz', 'ile zapłacisz', 'podwójn', 'więcej złota', 'więcej koron'], skillId: 'targowanie', skillName: 'Targowanie', dc: 12, reason: `Negocjacje finansowe z ${targetNpcLabel}` },
                 { keywords: ['zbadaj', 'przeszukaj', 'przyjrzyj', 'trop', 'ślad', 'podsłuch', 'rozejrzyj', 'sprawdź', 'pieczęć', 'analizuj'], skillId: 'sledztwo', skillName: 'Śledztwo', dc: 12, reason: 'Uważna obserwacja otoczenia i poszukiwanie poszlak' },
-                { keywords: ['przekon', 'negocj', 'wytłumacz', 'zaproponuj', 'ugod', 'zaufaj', 'sojusz', 'wyjawiam', 'pochodzeni', 'histori', 'przeszłoś'], skillId: 'perswazja', skillName: 'Perswazja', dc: 12, reason: `Próba przekonania ${targetNpcLabel} i zdobycia zaufania` },
+                { keywords: ['przekon', 'negocj', 'zaproponuj', 'ugod', 'zaufaj', 'sojusz', 'wyjawiam', 'pochodzeni', 'histori', 'przeszłoś'], skillId: 'perswazja', skillName: 'Perswazja', dc: 12, reason: `Próba przekonania ${targetNpcLabel} i zdobycia zaufania` },
                 { keywords: ['jak się nazywasz', 'kim jesteś', 'jak cię zwą', 'przedstaw', 'gdzie cię szukać', 'gdzie potem'], skillId: 'perswazja', skillName: 'Perswazja', dc: 11, reason: `Skłonienie nieufnego ${targetNpcLabel} do ujawnienia imienia i kryjówki` }
             ];
 
@@ -3442,7 +3499,7 @@ Zwróć WYŁĄCZNIE poprawny JSON:
 }`;
 
             try {
-                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${activeKey}`, {
+                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${activeKey}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -3453,7 +3510,7 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                         systemInstruction: { parts: [{ text: judgeSystem }] },
                         generationConfig: {
                             responseMimeType: 'application/json',
-                            temperature: 0.3
+                            temperature: 0.25
                         }
                     })
                 });
@@ -3568,9 +3625,10 @@ Zwróć WYŁĄCZNIE poprawny JSON:
             const targetsStranger = /nieznajom|zakapturzon|obc|przy oknie|kupc|najemni|zbrojn|alchemi|arystokrat/i.test(lower);
             const askedName = /jak.*(masz|nazywasz|zwą)|kim jesteś|imię|przedstaw/i.test(lower);
             const askedWhere = /gdzie.*(szukać|znaleźć|spotka|wróc|mieszk|będziesz)|dokąd/i.test(lower);
-            const askedDetails = /co.*(stało|kryj|trzym|przewoz|przegrał|w środku)|kto.*(zostawił|wysłał|przysłał)|dlaczego|wyjaśnij|opowiedz/i.test(lower);
+            const negatedMoney = /(nie\s+(chodzi|pytam|proszę|prosiłem|prosiłam|mówię)\s+o\s+(złot|koron|pieniądz|zapłat|stawk)|nie\s+o\s+(złot|koron|pieniądz|zapłat|stawk)|bez\s+(złot|koron|targowani))/i.test(lower);
+            const askedDetails = Boolean(actionMeta?.isExplanationRequest) || negatedMoney || /(wyjaśni|wytłumacz|powiedz\s+(mi\s+)?(coś\s+)?więcej|szczegół|o\s+co\s+chodzi|na\s+temat\s+(tego\s+)?zleceni|co.*(stało|kryj|trzym|przewoz|przegrał|w środku)|kto.*(zostawił|wysłał|przysłał)|dlaczego|opowiedz)/i.test(lower);
             const revealedBackstory = /wyjawiam|moja przeszłość|skąd pochodzę|moją historię|prawdę o sobie|jestem zhańbion|ucieka/i.test(lower);
-            const bargained = /zaliczk|ile.*(płacisz|zapłacisz|koron|złot)|więcej|stawk|targuj|podwójn/i.test(lower);
+            const bargained = !negatedMoney && !askedDetails && /zaliczk|ile.*(płacisz|zapłacisz|dajesz)|wyższą stawk|większą zapłat|targuj|podwójn|więcej złota|więcej koron/i.test(lower);
             const combatOrClimb = /atakuj|miecz|sztylet|łuk|kusz|zaklęci|iskr|wspin|dach|rynn|wyważ|siłą|występ|śpiew|ballad|psa|wilk/i.test(lower) || Boolean(actionMeta?.spellUsed);
             const healingAction = /wywar|mikstur|opatrz|lecz|tamuj|zasklep|odratuj/i.test(lower);
             const wentToAction = /schodz|idę|wychodz|ruszam|zaglądam|otwieram|sprawdzam|podchodz|magazyn|piwnic|zauł|nabrzeż|skrad|wytrych/i.test(lower);
@@ -3641,11 +3699,24 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                     { text: `Zapytaj, czy zna w ${city} kogoś powiązanego z Twoimi dawnymi wrogami.`, skillId: 'perswazja', skillName: 'Perswazja', dc: 12, isNoRoll: false }
                 ];
             } else if (askedDetails) {
-                narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} rozgląda się szybko w lokacji ${newSceneTitle}, upewniając się, że nikt nie podsłuchuje, po czym zniża głos do szeptu.\n\n"Sprawa jest bardziej śliska, niż wygląda na pierwszy rzut oka, ${heroName}. W ${city} pojawił się wysłannik jednej z kompanii kupieckich z zapieczętowanym śladem — a ludzie z gildii za srebro gotowi są podciąć gardło w ciemnym zaułku. Kto pierwszy dotrze do finału tego tropu, ten zgarnie wszystko."\n\nMówiąc to, ${speakerLabel.toLowerCase()} wskazuje dalszą drogę prowadzącą przez ${newSceneTitle}, dając Ci jasno do zrozumienia, że czas działa na waszą niekorzyść.`;
+                const detailAngles = [
+                    {
+                        opener: `Słysząc Twoje pytanie o konkretne wyjaśnienia, ${speakerLabel.toLowerCase()} prostuje się za szynkwasem i kładzie otwartą dłoń na blacie, dając znak, że rozumie Twoją ostrożność.`,
+                        quote: `"Masz rację, że nie rzucasz się na ślepo w ciemną wodę, ${heroName}. Ten człowiek, który zostawił trop, przybył nocnym barkasem z północy i trząsł się ze strachu przed ludźmi Rady Kupieckiej. Chodzi o zapieczętowany rejestr długów i nazwisk przemytników — jeśli trafi w ręce celników przed świtem, połowa portu pójdzie pod topór, a zleceniodawca zapłaci każdą cenę, by odzyskać go w jednym kawałku."`,
+                        aftermath: `Po tych słowach ${speakerLabel.toLowerCase()} sięga pod kontuar i wydobywa kawałek zwęglonego pergaminu z odciśniętym symbolem pękniętej kotwicy oraz adresem starego kantoru przy przystani. Tymczasem przy sąsiedniej ławie zakapturzony gość gwałtownie dopija swój kufel, rzucając na drewno miedzianą monetę i kierując się ku wyjściu — wyraźnie zamierzając dotrzeć tam pierwszy.`
+                    },
+                    {
+                        opener: `${speakerLabel} mierzy Cię długim, uważnym spojrzeniem w półmroku lokacji ${newSceneTitle}, po czym przysuwa się bliżej, tak by trzask polan w palenisku zagłuszył każdą sylabę.`,
+                        quote: `"Skoro żądasz pełnej jasności zanim ruszysz z miejsca, słuchaj uważnie, ${heroName}. Zlecenie nie pochodzi od zwykłego rzezimieszka, lecz od jednego z dawnych faktorów kompanii handlowej z ${city}. Trzy dni temu z ich strzeżonego magazynu zniknęła skrzynka z pieczęciami przewozowymi, a ślady prowadzą prosto do kryjówki Bractwa Popielnej Pieczęci w starych dokach. Potrzebuję kogoś z zewnątrz, kogo tutejsi szpiedzy jeszcze nie znają z twarzy."`,
+                        aftermath: `Wyjaśnienia ${speakerLabel.toLowerCase()} rzucają zupełnie nowe światło na całą sprawę — nie chodzi tu o zwykłą przysługę, lecz o rozgrywkę między najpotężniejszymi ludźmi w ${city}. Na zewnątrz wiatr szarpie okiennicami, a z ulicy dobiega stukot końskich kopyt zwiastujący nocny patrol straży.`
+                    }
+                ];
+                const dPick = detailAngles[turnNum % detailAngles.length];
+                narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${dPick.opener}\n\n${dPick.quote}\n\n${dPick.aftermath}`;
                 choices = [
-                    { text: `"Wiem już wystarczająco dużo. Ruszam natychmiast sprawdzić wskazany trop."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
-                    { text: `Zbadaj dokładnie poszlaki wymienione przez ${speakerLabel.toLowerCase()}.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 12, isNoRoll: false },
-                    { text: `Zażądaj dodatkowej zapłaty w koronach za tak duże ryzyko.`, skillId: 'targowanie', skillName: 'Targowanie', dc: 12, isNoRoll: false }
+                    { text: `"Teraz wszystko jest jasne. Biorę ten trop i ruszam w stronę starych doków."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
+                    { text: `Zatrzymaj zakapturzonego gościa wychodzącego z izby, zanim zniknie w mgle.`, skillId: 'zastraszanie', skillName: 'Zastraszanie', dc: 12, isNoRoll: false },
+                    { text: `Zbadaj dokładnie symbol pękniętej kotwicy i pergamin przed wyruszeniem w drogę.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false }
                 ];
             } else if (askedName || askedWhere) {
                 if (failed) {
@@ -3847,24 +3918,20 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                 if (!activeKey || actionMeta?.spellInsufficientMp) throw new Error('Offline or insufficient MP');
                 const c = gameState.character;
                 const keeper = gameState.chronicle?.innkeeperProfile;
-                const keeperInfo = keeper
-                    ? `Gospodarz tawerny "${keeper.tavernName}": ${keeper.roleTitle} (rasa: ${keeper.raceName}, płeć: ${keeper.gender === 'female' ? 'kobieta' : 'mężczyzna'}, wygląd: ${keeper.shortDesc}, prawdziwe imię ukryte przed graczem dopóki się nie przedstawi: ${keeper.realName}).`
-                    : '';
-                const genderText = c.gender === 'female' ? 'Kobieta (używaj form żeńskich wobec gracza)' : 'Mężczyzna (używaj form męskich wobec gracza)';
-                const recentContext = buildRecentChronicleContext();
-                const longTermMemory = buildLongTermMemoryContext();
-                const inventoryListSummary = (c.items || []).map(it => it.name).join(', ') || 'brak przedmiotów';
-                const knownNpcsSummary = (gameState.npcs || []).map(n =>
-                    n.nameRevealed
-                        ? `${n.name} (znane imię, rasa: ${n.raceName || 'Człowiek'}, rola: ${n.role}, reputacja ${n.reputation})`
-                        : `${n.name} (TOŻSAMOŚĆ NIEZNANA GRACZOWI, rasa: ${n.raceName || 'Człowiek'} — nie używaj prawdziwego imienia, dopóki postać się nie przedstawi! Reputacja ${n.reputation})`
-                ).join(', ') || `brak jeszcze zapisanych NPC (${keeperInfo})`;
-                const activePartySummary = (gameState.party || []).map(m => `${m.name} (${m.role}, specjalizacja: ${m.specialty})`).join(', ') || 'brak towarzyszy (podróżuje samotnie)';
-                const revealedBackstoryNpcs = Array.isArray(c.backstoryRevealedTo) && c.backstoryRevealedTo.length > 0
+                const genderText = c.gender === 'female' ? 'Kobieta' : 'Mężczyzna';
+                const revealedBackstoryNpcs = (Array.isArray(c.backstoryRevealedTo) && c.backstoryRevealedTo.length > 0)
                     ? c.backstoryRevealedTo.join(', ')
-                    : 'NIKT JESZCZE NIE ZNA PRZESZŁOŚCI GRACZA';
+                    : 'Nikt jeszcze nie poznał przeszłości bohatera';
+                const inventoryListSummary = (c.items || []).map(it => `${it.name}${it.equipped ? ' (założone)' : ''}`).join(', ') || 'Brak przedmiotów';
+                const keeperInfo = keeper
+                    ? `Gospodarz tawerny "${gameState.chronicle.tavernName}": ${keeper.roleTitle} rasy ${keeper.raceName} (płeć: ${keeper.gender === 'female' ? 'kobieta' : 'mężczyzna'}, wygląd: ${keeper.shortDesc}, prawdziwe imię: ${keeper.realName}).`
+                    : '';
+                const knownNpcsSummary = (gameState.npcs || []).map(n => `${n.name} (${n.raceName}, ${n.role}, reputacja: ${n.reputation})`).join('; ') || 'Brak zapisanych NPC';
+                const activePartySummary = (gameState.party || []).map(p => `${p.name} (${p.role})`).join(', ') || 'Bohater podróżuje samotnie';
+                const longTermMemory = buildLongTermMemoryContext();
+                const recentContext = buildRecentChronicleContext();
 
-                const systemPrompt = `Jesteś Mistrzem Gry dark fantasy RPG "My Fantasy Story (MFS)" osadzonego w świecie Vaelthar po polsku.
+                const systemPrompt = `Jesteś wybitnym Mistrzem Gry dark fantasy RPG "My Fantasy Story (MFS)" osadzonego w mrocznym świecie Vaelthar po polsku (styl literacki zbliżony do Wiedźmina, Baldur's Gate 3 oraz dark fantasy powieści).
 Bohater: ${c.name} (${genderText}, ${c.raceName}, ${c.archetypeName}), Poziom ${c.level}. Wygląd bohatera: ${c.appearance || 'typowy dla rasy'}.
 TAJNA HISTORIA / PRZESZŁOŚĆ BOHATERA (z Etapu 4 kreatora): ${c.backstory}
 Osoby, które poznały już przeszłość bohatera: ${revealedBackstoryNpcs}.
@@ -3890,17 +3957,33 @@ Zasady poprawnej polszczyzny, fleksji ras i stylu (BARDZO WAŻNE):
   • Półelf / Półelfka: „młodego półelfa” (mężczyzna) lub „młodej półelfki” (kobieta).
   • Półork / Półorczyca: „barczystego półorka” (mężczyzna) lub „wysokiej półorczycy” (kobieta).
 
-Zasady narracji, różnorodności i ukrytych tożsamości (KRYTYCZNE):
+Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
+- UWAŻNIE CZYTAJ SENS WYPOWIEDZI GRACZA! Jeśli gracz mówi „Prosiłem o wyjaśnienie, nie o złoto”, NIE dawaj mu złota, tylko pozwól NPC przeprosić za nieporozumienie i udzielić konkretnych, szczegółowych wyjaśnień!
 - NIGDY nie powtarzaj wcześniejszych akapitów ani tych samych opisów scen! Każda odpowiedź musi bezpośrednio reagować na ostatnie słowa/czyny gracza i posuwać akcję naprzód.
 - Gracz na początku przygody NIE ZNA imion napotkanych postaci (w tym karczmarza/karczmarki, dopóki ta osoba sama się nie przedstawi!).
 - W polu "npcUpdate": jeśli gracz nie poznał jeszcze imienia tej postaci, ustaw "isNameKnown": false i w "name" wpisz opisowe miano (np. "${keeper ? keeper.nominative : 'Karczmarz'}"). Gdy postać w tej turze zdradzi swoje imię, ustaw "isNameKnown": true oraz podaj "revealedName"${keeper ? ` (dla gospodarza tawerny jest to dokładnie "${keeper.realName}")` : ''}.
-- Pisz bogatą, literacką prozą dark fantasy (minimum 4 do 6 pełnych akapitów). NIGDY nie kończ odpowiedzi na samym dialogu! Po każdej wypowiedzi postaci MUSI nastąpić co najmniej kilka akapitów narracji opisujących reakcję rozmówcy, zmianę sytuacji w otoczeniu i wydarzenie popychające fabułę do przodu.
+- DŁUGOŚĆ I BOGACTWO TEKSTU: Pisz rozbudowaną, gęstą, literacką prozą dark fantasy (minimum 5 do 7 pełnych, rozbudowanych akapitów — około 220–350 słów!). Opisz zmysły (zapach dymu, zimno murów, dźwięki ulicy, mimikę i gesty rozmówcy), wyczerpującą, treściwą wypowiedź postaci w dialogu oraz dynamiczny rozwój wydarzeń w otoczeniu. NIGDY nie kończ odpowiedzi na samym dialogu!
 - Każdą wypowiedź postaci zapisuj w cudzysłowach ("...") ZAWSZE w osobnym akapicie oddzielonym pustą linią od narracji.
-- Zwróć WYŁĄCZNIE poprawny JSON.`;
+- Zwróć WYŁĄCZNIE poprawny JSON ze strukturą:
+{
+  "sceneTitle": "Nazwa miejsca",
+  "timeOfDay": "PORANEK / WIECZÓR / NOC",
+  "narration": "5-7 rozbudowanych akapitów po polsku z dialogami w osobnych akapitach",
+  "goldDelta": 0,
+  "hpDelta": 0,
+  "heroXpReward": 8,
+  "heroXpReason": "Powód przyznania PD",
+  "npcUpdate": { "name": "Karczmarz", "isNameKnown": false, "revealedName": "", "race": "Człowiek", "role": "Właściciel karczmy", "reputationDelta": 5, "romanceDelta": 0, "clue": "" },
+  "choices": [
+    { "text": "Opcja 1", "skillId": "perswazja", "skillName": "Perswazja", "dc": 0, "isNoRoll": true },
+    { "text": "Opcja 2", "skillId": "sledztwo", "skillName": "Śledztwo", "dc": 12, "isNoRoll": false },
+    { "text": "Opcja 3", "skillId": "zastraszanie", "skillName": "Zastraszanie", "dc": 13, "isNoRoll": false }
+  ]
+}`;
 
-                const userPrompt = `Dotychczasowy przebieg sceny:\n${recentContext}\n\nNajnowsza akcja gracza: "${playerText}". ${rollResult ? `Wynik rzutu kością: ${rollResult.success ? 'SUKCES' : 'PORAŻKA'} (wynik ${rollResult.total} przeciwko ST ${rollResult.dc}).` : 'Akcja wykonana bez rzutu kością.'}\nRozwiń fabułę w oryginalny sposób bezpośrednio odpowiadając na intencję gracza i nie powtarzając wcześniejszych akapitów.`;
+                const userPrompt = `Dotychczasowy przebieg sceny:\n${recentContext}\n\nNajnowsza akcja gracza: "${playerText}". ${rollResult ? `Wynik rzutu kością: ${rollResult.success ? 'SUKCES' : 'PORAŻKA'} (wynik ${rollResult.total} przeciwko ST ${rollResult.dc}).` : 'Akcja wykonana bez rzutu kością.'}\nRozwiń fabułę w rozbudowany, wieloakapitowy sposób bezpośrednio odpowiadając na intencję gracza.`;
 
-                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${activeKey}`, {
+                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${activeKey}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -3908,7 +3991,7 @@ Zasady narracji, różnorodności i ukrytych tożsamości (KRYTYCZNE):
                         systemInstruction: { parts: [{ text: systemPrompt }] },
                         generationConfig: {
                             responseMimeType: 'application/json',
-                            temperature: 1.05
+                            temperature: 0.95
                         }
                     })
                 });
@@ -4764,6 +4847,98 @@ Zasady narracji, różnorodności i ukrytych tożsamości (KRYTYCZNE):
                 initCreator();
             }
         });
+
+        // =========================================================================
+        // AUTOMATYCZNY ZESTAW TESTÓW DIAGNOSTYCZNYCH (ARBITER + SILNIK + PORTRETY)
+        // =========================================================================
+        function runSystemDiagnosticsModal() {
+            const modal = document.getElementById('diagnostics-modal');
+            const out = document.getElementById('diagnostics-results');
+            if (!modal || !out) return;
+
+            const testCases = [
+                {
+                    name: 'Test 1: Prośba o wyjaśnienie ("Ej poczekaj może najpierw powiesz mi coś więcej na temat tego zlecenia")',
+                    run: () => {
+                        const res = analyzeCustomActionHeuristic('Ej poczekaj może najpierw powiesz mi coś więcej na temat tego zlecenia');
+                        return res.isNoRoll === true && res.skillId !== 'targowanie' && res.isExplanationRequest === true;
+                    }
+                },
+                {
+                    name: 'Test 2: Przeczenie finansowe ("Prosiłem o wyjaśnienie nie o złoto")',
+                    run: () => {
+                        const res = analyzeCustomActionHeuristic('Prosiłem o wyjaśnienie nie o złoto');
+                        return res.isNoRoll === true && res.skillId !== 'targowanie' && res.isExplanationRequest === true;
+                    }
+                },
+                {
+                    name: 'Test 3: Faktyczne targowanie ("Ile zapłacisz zaliczki? Zażądam podwójnej stawki w koronach")',
+                    run: () => {
+                        const res = analyzeCustomActionHeuristic('Ile zapłacisz zaliczki? Zażądam podwójnej stawki w koronach');
+                        return res.isNoRoll === false && res.skillId === 'targowanie';
+                    }
+                },
+                {
+                    name: 'Test 4: Zastraszanie ("Walę pięścią w blat i grożę mu, żeby gadał")',
+                    run: () => {
+                        const res = analyzeCustomActionHeuristic('Walę pięścią w blat i grożę mu, żeby gadał');
+                        return res.isNoRoll === false && res.skillId === 'zastraszanie';
+                    }
+                },
+                {
+                    name: 'Test 5: Pytanie o tożsamość NPC ("Kim jesteś i jak się nazywasz?")',
+                    run: () => {
+                        const res = analyzeCustomActionHeuristic('Kim jesteś i jak się nazywasz?');
+                        return res.isNoRoll === false && res.skillId === 'perswazja' && res.dc === 11;
+                    }
+                },
+                {
+                    name: 'Test 6: Maskowanie nieodkrytego imienia karczmarza',
+                    run: () => {
+                        const prev = gameState;
+                        gameState = {
+                            chronicle: { innkeeperProfile: { realName: 'Varek', nominative: 'Karczmarz' } },
+                            npcs: []
+                        };
+                        const sanitized = sanitizeUnrevealedNamesInText('Varek spogląda na ciebie uważnie.', null);
+                        gameState = prev;
+                        return sanitized === 'Karczmarz spogląda na ciebie uważnie.';
+                    }
+                },
+                {
+                    name: 'Test 7: Weryfikacja połączenia z kluczem API Gemini',
+                    run: () => {
+                        const key = getActiveGeminiApiKey();
+                        return typeof key === 'string' && key.startsWith('AIza');
+                    }
+                }
+            ];
+
+            let passed = 0;
+            const rows = testCases.map(tc => {
+                let ok = false;
+                try { ok = Boolean(tc.run()); } catch (e) { ok = false; }
+                if (ok) passed++;
+                return `
+                    <div class="p-2.5 rounded-xl border ${ok ? 'bg-emerald-950/30 border-emerald-800/50 text-ogt-green' : 'bg-red-950/30 border-red-800/50 text-ogt-red'} flex items-center justify-between gap-2">
+                        <span class="leading-snug">${tc.name}</span>
+                        <span class="font-bold shrink-0">${ok ? 'PASS ✓' : 'FAIL ✗'}</span>
+                    </div>
+                `;
+            });
+
+            out.innerHTML = `
+                <div class="p-3 rounded-xl bg-ogt-bg border border-ogt-border flex items-center justify-between">
+                    <span class="font-bold text-white">Wynik testów jednostkowych:</span>
+                    <span class="font-bold ${passed === testCases.length ? 'text-ogt-green' : 'text-ogt-amber'}">${passed} / ${testCases.length} zaliczonych</span>
+                </div>
+                <div class="space-y-2">${rows.join('')}</div>
+                <p class="text-[11px] text-ogt-muted leading-relaxed">
+                    Uwaga: Test 7 sprawdza, czy zapisałeś swój klucz API Gemini (AIza...) w ustawieniach aplikacji. Z zapisanym kluczem gra generuje pełną, 5–7 akapitową narrację na żywo w modelu Gemini 3 Flash.
+                </p>
+            `;
+            modal.classList.remove('hidden');
+        }
     </script>
 </body>
 </html>
