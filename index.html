@@ -454,7 +454,7 @@
 
                     <div id="portrait-loading-overlay" class="hidden absolute inset-0 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center gap-2">
                         <i class="fa-solid fa-wand-magic-sparkles text-2xl text-ogt-rose animate-bounce"></i>
-                        <div class="text-xs font-bold text-white">Malowanie portretu AI...</div>
+                        <div class="text-xs font-bold text-white">Malowanie portretu Google AI...</div>
                         <div id="portrait-loading-race-note" class="text-[10px] text-ogt-muted">Uwzględnianie cech rasy...</div>
                     </div>
                 </div>
@@ -1971,41 +1971,54 @@
             }
         }
 
-        async function fetchPollinationsPortraitDataUrl(promptText) {
-            const seed = Math.floor(Math.random() * 999999);
-            const encoded = encodeURIComponent(promptText);
-            const urls = [
-                `https://image.pollinations.ai/prompt/${encoded}?width=512&height=512&seed=${seed}&model=flux&nologo=true`,
-                `https://image.pollinations.ai/prompt/${encoded}?width=512&height=512&seed=${seed}&nologo=true`
-            ];
-
-            for (const url of urls) {
-                try {
-                    const controller = new AbortController();
-                    const timer = setTimeout(() => controller.abort(), 18000);
-                    const resp = await fetch(url, { signal: controller.signal });
-                    clearTimeout(timer);
-                    if (!resp.ok) continue;
-                    const blob = await resp.blob();
-                    if (!blob || blob.size < 1500) continue;
-                    const dataUrl = await new Promise((resolve) => {
-                        const reader = new FileReader();
-                        reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-                        reader.onerror = () => resolve('');
-                        reader.readAsDataURL(blob);
-                    });
-                    if (dataUrl) return dataUrl;
-                } catch (e) {
-                    console.warn('Pollinations fallback attempt:', e);
-                }
-            }
-            return '';
-        }
-
+        // Wyłącznie oficjalne modele Google AI (Imagen 3 + Gemini Native Image Generation)
+        // bez zewnętrznego generatora Pollinations.
         async function generatePortraitWithGemini(promptText) {
             const activeKey = getActiveGeminiApiKey();
-            const models = ['gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image'];
-            for (const modelName of models) {
+            if (!activeKey) {
+                return { url: '', error: 'Brak klucza API Google AI Studio. Wpisz swój klucz AIza... w ustawieniach aplikacji.' };
+            }
+
+            // 1. Próba przez oficjalny model Imagen 3 (Google AI Studio / Gemini API)
+            const imagenModels = ['imagen-3.0-generate-002', 'imagen-3.0-fast-generate-001'];
+            for (const imagenModel of imagenModels) {
+                try {
+                    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${imagenModel}:predict?key=${activeKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            instances: [{ prompt: promptText }],
+                            parameters: {
+                                sampleCount: 1,
+                                aspectRatio: '1:1',
+                                personGeneration: 'allow_adult'
+                            }
+                        })
+                    });
+                    if (resp.ok) {
+                        const data = await resp.json();
+                        const b64 = data?.predictions?.[0]?.bytesBase64Encoded;
+                        const mime = data?.predictions?.[0]?.mimeType || 'image/png';
+                        if (b64) {
+                            return { url: `data:${mime};base64,${b64}`, error: '' };
+                        }
+                    }
+                } catch (e) {
+                    console.warn(`Imagen model ${imagenModel} unavailable:`, e);
+                }
+            }
+
+            // 2. Próba przez natywne generowanie obrazów w rodzinie Gemini (darmowy i płatny pakiet Google AI)
+            const geminiImageModels = [
+                'gemini-2.5-flash-image',
+                'gemini-2.0-flash-preview-image-generation',
+                'gemini-2.0-flash-exp-image-generation',
+                'gemini-3.1-flash-image',
+                'gemini-3.1-flash-lite-image'
+            ];
+            let lastApiError = '';
+
+            for (const modelName of geminiImageModels) {
                 try {
                     const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${activeKey}`, {
                         method: 'POST',
@@ -2013,24 +2026,42 @@
                         body: JSON.stringify({
                             contents: [{ role: 'user', parts: [{ text: promptText }] }],
                             generationConfig: {
-                                responseModalities: ['IMAGE']
+                                responseModalities: ['IMAGE', 'TEXT']
                             }
                         })
                     });
-                    if (!resp.ok) continue;
+                    if (!resp.ok) {
+                        const errJson = await resp.json().catch(() => ({}));
+                        lastApiError = errJson?.error?.message || `HTTP ${resp.status}`;
+                        continue;
+                    }
                     const data = await resp.json();
                     const parts = data?.candidates?.[0]?.content?.parts || [];
                     const imgPart = parts.find(p => p.inlineData && p.inlineData.data);
                     if (imgPart) {
                         const mime = imgPart.inlineData.mimeType || 'image/png';
-                        return `data:${mime};base64,${imgPart.inlineData.data}`;
+                        return { url: `data:${mime};base64,${imgPart.inlineData.data}`, error: '' };
                     }
                 } catch (e) {
-                    console.warn(`Błąd modelu ${modelName}:`, e);
+                    lastApiError = e.message || 'Błąd połączenia z Google AI';
                 }
             }
 
-            return await fetchPollinationsPortraitDataUrl(promptText);
+            return {
+                url: '',
+                error: lastApiError
+                    ? `Google AI nie zwróciło obrazu (${lastApiError}). Sprawdź limit darmowego pakietu w Google AI Studio.`
+                    : 'Google AI nie zwróciło obrazu — upewnij się, że Twój klucz API z Google AI Studio jest aktywny.'
+            };
+        }
+
+        function buildDarkFantasyPortraitPrompt({ genderEn, racePromptEn, translatedDesc, settingContext }) {
+            const detailClause = translatedDesc
+                ? `Facial features and details: ${translatedDesc}.`
+                : 'Expressive, weathered realistic medieval fantasy face with intense soulful eyes.';
+            const bgClause = settingContext || 'dimly lit medieval tavern interior with warm flickering candlelight bokeh, wooden beams, and deep shadows in the background';
+
+            return `Cinematic dark fantasy character portrait, photorealistic oil-painted realism in the style of The Witcher 3 and Baldur's Gate 3 concept art. Medium close-up chest-up portrait of a ${genderEn}, ${racePromptEn}. ${detailClause} Wearing rugged dark medieval leather and weathered cloth traveler cloak. Dramatic chiaroscuro warm candlelight illuminating one side of the face, deep moody shadows, rich skin texture, natural pores, sharp catchlight in the eyes, ${bgClause}, shallow depth of field, 85mm lens portrait aesthetic, no text, no watermarks, no frames, no blue background.`;
         }
 
         async function generateCharacterPortrait() {
@@ -2057,21 +2088,26 @@
             try {
                 const activeKey = getActiveGeminiApiKey();
                 const translatedDesc = rawUserDesc ? await translatePolishPromptToEnglish(rawUserDesc, activeKey) : '';
-                const fullPrompt = `Masterpiece dark fantasy character portrait painting of a ${genderEn}, ${race.portraitPromptEn}. ${translatedDesc ? `Detailed features: ${translatedDesc}.` : 'Expressive realistic medieval fantasy face with intense gaze.'} Bust-up portrait with atmospheric chiaroscuro candlelight, subtle moody dark gothic background, intricate leather or fabric collar details, painterly oil brushstrokes in the style of Baldur's Gate 3 and The Witcher concept art, sharp focus on eyes, no text, no frames, no borders.`;
-                const url = await generatePortraitWithGemini(fullPrompt);
+                const fullPrompt = buildDarkFantasyPortraitPrompt({
+                    genderEn,
+                    racePromptEn: race.portraitPromptEn,
+                    translatedDesc,
+                    settingContext: 'dimly lit medieval tavern interior with warm flickering candles and deep atmospheric shadows'
+                });
+                const result = await generatePortraitWithGemini(fullPrompt);
 
-                if (url) {
-                    generatedPortraitDataUrl = url;
+                if (result && result.url) {
+                    generatedPortraitDataUrl = result.url;
                     portraitLockedForCurrentHero = true;
                     if (previewImg) {
-                        previewImg.src = url;
+                        previewImg.src = result.url;
                         previewImg.classList.remove('hidden');
                     }
                     if (silhouette) silhouette.classList.add('hidden');
                     playSound('success');
-                    showToast('Portret AI bohatera został wygenerowany i przypisany na stałe!');
+                    showToast('Portret Google AI wygenerowany i przypisany na stałe!');
                 } else {
-                    showToast('Nie udało się wygenerować obrazu — sprawdź połączenie z internetem.');
+                    showToast(result?.error || 'Nie udało się wygenerować obrazu w Google AI.');
                 }
             } finally {
                 if (overlay) overlay.classList.add('hidden');
@@ -3330,17 +3366,28 @@
 
                 let promptEn = '';
                 if (isKeeper && keeper) {
-                    promptEn = `Masterpiece dark fantasy character portrait painting of ${keeper.portraitPromptEn}, ${keeper.racePortraitPromptEn || 'human race'}. Bust-up portrait with warm tavern candlelight chiaroscuro, moody dark background, painterly oil brushstrokes in the style of Baldur's Gate 3 concept art, sharp focus on eyes, no text, no borders.`;
+                    const keeperGenderEn = keeper.gender === 'female' ? 'female woman' : 'male man';
+                    promptEn = buildDarkFantasyPortraitPrompt({
+                        genderEn: keeperGenderEn,
+                        racePromptEn: keeper.racePortraitPromptEn || 'human race',
+                        translatedDesc: `${keeper.portraitPromptEn}, tavern innkeeper attire`,
+                        settingContext: 'warm candlelit medieval tavern behind a dark oak counter, atmospheric shadows'
+                    });
                 } else {
                     const activeKey = getActiveGeminiApiKey();
                     const descPl = `${npc.raceName || 'Człowiek'}, ${npc.role || 'postać fantasy'}, ${npc.appearance || ''}`;
                     const translated = await translatePolishPromptToEnglish(descPl, activeKey);
-                    promptEn = `Masterpiece dark fantasy RPG character portrait painting: ${translated}. Bust-up portrait with dramatic candlelight chiaroscuro, dark atmospheric background, painterly oil style like The Witcher and Baldur's Gate 3 art, sharp facial details, no text, no borders.`;
+                    promptEn = buildDarkFantasyPortraitPrompt({
+                        genderEn: 'fantasy character',
+                        racePromptEn: translated,
+                        translatedDesc: '',
+                        settingContext: 'moody candlelit dark fantasy interior with soft warm bokeh and shadows'
+                    });
                 }
 
-                const url = await generatePortraitWithGemini(promptEn);
-                if (url) {
-                    npc.portraitUrl = url;
+                const result = await generatePortraitWithGemini(promptEn);
+                if (result && result.url) {
+                    npc.portraitUrl = result.url;
                     saveGame();
                 }
             } finally {
