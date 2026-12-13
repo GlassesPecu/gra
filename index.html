@@ -225,7 +225,7 @@
     <header class="app-top-header sticky top-0 z-40 w-full bg-ogt-bg/95 backdrop-blur-md border-b border-ogt-border px-3.5 sm:px-6 flex items-center justify-between shrink-0">
         <div class="flex items-center gap-2.5">
             <span class="font-gothic text-3xl text-white tracking-wider leading-none drop-shadow">MFS</span>
-            <span id="app-version-badge" class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-ogt-card border border-ogt-border text-ogt-amber">v2.4.0</span>
+            <span id="app-version-badge" class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-ogt-card border border-ogt-border text-ogt-amber">v2.4.1</span>
             <span id="header-epithet-badge" class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-ogt-roseDark border border-ogt-roseBorder text-ogt-roseSoft"></span>
         </div>
 
@@ -296,7 +296,7 @@
     <main id="main-menu-screen" class="hidden flex-1 overflow-y-auto px-3.5 sm:px-6 pt-6 pb-20 w-full">
         <div class="max-w-xl mx-auto w-full space-y-6 animate-entry">
             <div class="text-center space-y-2 pt-2">
-                <div class="text-[10px] font-bold tracking-[0.28em] text-ogt-rose uppercase">DARK FANTASY TEXT RPG • AKTUALIZACJA v2.4.0</div>
+                <div class="text-[10px] font-bold tracking-[0.28em] text-ogt-rose uppercase">DARK FANTASY TEXT RPG • AKTUALIZACJA v2.4.1</div>
                 <h1 class="font-gothic text-4xl sm:text-5xl text-white drop-shadow">My Fantasy Story</h1>
                 <p class="text-xs text-ogt-muted max-w-md mx-auto leading-relaxed">
                     Wybierz jedną z zapisanych kronik, wczytaj plik z urządzenia lub rozpocznij nową opowieść w świecie pełnym tajemnic.
@@ -884,12 +884,37 @@
     <!-- LOGIKA APLIKACJI JAVASCRIPT (GEMINI API + IMAGEN 3 + ENGINE)          -->
     <!-- ===================================================================== -->
     <script>
-        const APP_VERSION = '2.4.0';
+        const APP_VERSION = '2.4.1';
         const apiKey = "";
         const CUSTOM_API_KEY_STORAGE = 'mfs_custom_gemini_api_key_v1';
         const STORAGE_KEY = 'mfs_chronicle_autosave_v1';
         const SAVE_SLOT_PREFIX = 'mfs_chronicle_slot_';
         const USED_OPENINGS_KEY = 'mfs_used_opening_ids_v1';
+
+        function getTavernGenitive(tavernName) {
+            const map = {
+                'Pod Złamaną Kotwicą': 'Pod Złamaną Kotwicą',
+                'Pod Pękniętym Dzwonem': 'Pod Pękniętym Dzwonem',
+                'Czarna Latarnia': 'Czarnej Latarni',
+                'Pod Rdzawym Hakiem': 'Pod Rdzawym Hakiem',
+                'Srebrny Węgorz': 'Srebrnego Węgorza',
+                'Ostatnia Przystań': 'Ostatniej Przystani'
+            };
+            return map[tavernName] || tavernName || 'tawerny';
+        }
+
+        function fixPolishQuestGrammar(text, isFemKeeper) {
+            let out = String(text || '');
+            out = out.replace(/„Czarna Latarnia”/g, '„Czarnej Latarni”')
+                     .replace(/„Srebrny Węgorz”/g, '„Srebrnego Węgorza”')
+                     .replace(/„Ostatnia Przystań”/g, '„Ostatniej Przystani”');
+            if (isFemKeeper) {
+                out = out.replace(/Karczmarka wciągnął/g, 'Karczmarka wciągnęła')
+                         .replace(/Karczmarka powierzył/g, 'Karczmarka powierzyła')
+                         .replace(/Karczmarka wtajemniczył/g, 'Karczmarka wtajemniczyła');
+            }
+            return out;
+        }
 
         function migrateAndRepairGameState(rawState) {
             if (!rawState || typeof rawState !== 'object' || !rawState.character) return rawState;
@@ -938,22 +963,31 @@
                 ];
             }
 
+            const keeper = st.chronicle.innkeeperProfile;
+            const isFemKeeper = keeper ? keeper.gender === 'female' : false;
+
+            // Automatyczna korekta odmiany w istniejących zadaniach w zapisie
+            st.quests.forEach(q => {
+                if (q.title) q.title = fixPolishQuestGrammar(q.title, isFemKeeper);
+                if (q.desc) q.desc = fixPolishQuestGrammar(q.desc, isFemKeeper);
+            });
+
             // Naprawa brakujących zadań, jeśli gracz ma już zapisaną rozgrywkę bez aktywnego zlecenia
             if (st.quests.length === 0 && st.chronicle.storyEntries.length > 0) {
-                const keeper = st.chronicle.innkeeperProfile;
                 const keeperNpc = st.npcs.find(n => keeper && n.secretRealName && n.secretRealName.toLowerCase() === keeper.realName.toLowerCase());
                 const giverName = (keeperNpc && keeperNpc.nameRevealed)
                     ? keeperNpc.name
                     : (keeper ? keeper.nominative : (st.npcs[0]?.name || 'Zleceniodawca'));
                 const city = st.chronicle.cityName || 'Oakhaven';
-                const tavern = st.chronicle.tavernName || 'tawernie';
+                const tavernGen = getTavernGenitive(st.chronicle.tavernName);
+                const pulledVerb = isFemKeeper ? 'wciągnęła' : 'wciągnął';
                 st.quests.push({
                     id: 'q_migrated_' + Date.now(),
-                    title: `Tajemnica z „${tavern}”`,
+                    title: `Tajemnica z tawerny „${tavernGen}”`,
                     giver: giverName,
                     objective: `Wyjaśnij sprawę zleconą w ${city} i zdobądź dowody`,
                     reward: '25 koron i zaufanie w mieście',
-                    desc: `${giverName} wciągnął Cię w niebezpieczną sprawę w mieście ${city}. Doprowadź śledztwo do końca i odkryj, kto stoi za kulisami wydarzeń.`,
+                    desc: `${giverName} ${pulledVerb} Cię w niebezpieczną sprawę w mieście ${city}. Doprowadź śledztwo do końca i odkryj, kto stoi za kulisami wydarzeń.`,
                     status: 'active'
                 });
             }
@@ -3923,8 +3957,9 @@ Zwróć WYŁĄCZNIE poprawny JSON:
             if (activeQuests.length === 0) {
                 const cycleNum = Math.floor((turnNum - 1) / 12) + 1;
                 const nameForQuest = (shouldRevealName || alreadyKnowsName) ? keeper.realName : keeper.nominative;
+                const tavernGen = getTavernGenitive(tavern);
                 const questTitles = [
-                    `Sprawa z tawerny „${tavern}”`,
+                    `Sprawa z tawerny „${tavernGen}”`,
                     `Szyfr Bractwa Popielnej Pieczęci (Rozdział ${cycleNum})`,
                     `Zaginiony Ładunek z Przystani ${city} (Rozdział ${cycleNum})`,
                     `Cień nad Górnym Miastem (Rozdział ${cycleNum})`
@@ -3934,7 +3969,7 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                     giver: nameForQuest,
                     objective: `Zbadaj trop w ${city} i rozlicz się z gospodarzem (${nameForQuest})`,
                     reward: '25 koron i zaufanie w porcie',
-                    desc: `${nameForQuest} powierzył${isFem ? 'a' : ''} ci kolejne zadanie w mieście ${city}. Trop prowadzi przez zaułki aż do kryjówki gildii.`
+                    desc: `${nameForQuest} powierzył${isFem ? 'a' : ''} Ci kolejne zadanie w mieście ${city}. Trop prowadzi przez zaułki aż do kryjówki gildii.`
                 };
             }
 
@@ -4216,14 +4251,16 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
                 } else if (Array.isArray(gameState.quests) && gameState.quests.filter(q => q.status !== 'completed').length === 0) {
                     // Gwarancja dopisania zadania po pierwszej wymianie zdań, jeśli API nie zwróciło jeszcze obiektu newQuest
                     const keeper = gameState.chronicle?.innkeeperProfile;
+                    const isFemKeeper = keeper ? keeper.gender === 'female' : false;
                     const keeperNpc = (gameState.npcs || []).find(n => keeper && n.secretRealName && n.secretRealName.toLowerCase() === keeper.realName.toLowerCase());
                     const giverLabel = (keeperNpc && keeperNpc.nameRevealed)
                         ? keeperNpc.name
                         : sanitizeUnrevealedNamesInText(parsed.npcUpdate?.name || (keeper ? keeper.nominative : 'Gospodarz'), parsed.npcUpdate);
                     const city = gameState.chronicle?.cityName || 'Oakhaven';
-                    const tavern = gameState.chronicle?.tavernName || 'tawernie';
-                    const autoQuestTitle = `Zlecenie z „${tavern}” (${city})`;
-                    const autoQuestDesc = `${giverLabel} wtajemniczył Cię w sprawę w mieście ${city}. Zbadaj wskazane tropy i odkryj prawdę kryjącą się za tym zleceniem.`;
+                    const tavernGen = getTavernGenitive(gameState.chronicle?.tavernName);
+                    const autoQuestTitle = `Zlecenie z tawerny „${tavernGen}” (${city})`;
+                    const briefedVerb = isFemKeeper ? 'wtajemniczyła' : 'wtajemniczył';
+                    const autoQuestDesc = `${giverLabel} ${briefedVerb} Cię w sprawę w mieście ${city}. Zbadaj wskazane tropy i odkryj prawdę kryjącą się za tym zleceniem.`;
                     gameState.quests.push({
                         id: 'q_auto_' + Date.now(),
                         title: autoQuestTitle,
