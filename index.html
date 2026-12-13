@@ -880,7 +880,7 @@
     </div>
 
     <!-- ===================================================================== -->
-    <!-- LOGIKA APLIKACJI JAVASCRIPT (GEMINI API + POLLINATIONS FLUX + ENGINE) -->
+    <!-- LOGIKA APLIKACJI JAVASCRIPT (GEMINI API + IMAGEN 3 + ENGINE)          -->
     <!-- ===================================================================== -->
     <script>
         const apiKey = "";
@@ -1409,7 +1409,6 @@
                 localStorage.setItem(key, JSON.stringify(stateObj));
                 return true;
             } catch (e) {
-                // Ochrona przed przekroczeniem limitu 5 MB w przeglądarce iOS: odchudzamy obrazy Base64 NPC w kopii zapisu
                 try {
                     const slimCopy = JSON.parse(JSON.stringify(stateObj));
                     if (Array.isArray(slimCopy.npcs)) {
@@ -1688,7 +1687,7 @@
         }
 
         // =========================================================================
-        // 5-ETAPOWY KREATOR POSTACI I GENERATOR PORTRETÓW AI (HYBRYDOWY)
+        // 5-ETAPOWY KREATOR POSTACI I GENERATOR PORTRETÓW GOOGLE AI
         // =========================================================================
         function initCreator() {
             closeCharacterSheet();
@@ -1727,7 +1726,7 @@
             if (genBtn) {
                 genBtn.disabled = false;
                 genBtn.classList.remove('opacity-60', 'cursor-not-allowed');
-                genBtn.innerHTML = `<i class="fa-solid fa-palette"></i><span>Generuj portret postaci (1 próba)</span>`;
+                genBtn.innerHTML = `<i class="fa-solid fa-palette"></i><span>Generuj portret postaci</span>`;
             }
 
             setCreatorGender('male', false);
@@ -1971,15 +1970,12 @@
             }
         }
 
-        // Wyłącznie oficjalne modele Google AI (Imagen 3 + Gemini Native Image Generation)
-        // bez zewnętrznego generatora Pollinations.
         async function generatePortraitWithGemini(promptText) {
             const activeKey = getActiveGeminiApiKey();
             if (!activeKey) {
                 return { url: '', error: 'Brak klucza API Google AI Studio. Wpisz swój klucz AIza... w ustawieniach aplikacji.' };
             }
 
-            // 1. Próba przez oficjalny model Imagen 3 (Google AI Studio / Gemini API)
             const imagenModels = ['imagen-3.0-generate-002', 'imagen-3.0-fast-generate-001'];
             for (const imagenModel of imagenModels) {
                 try {
@@ -2008,7 +2004,6 @@
                 }
             }
 
-            // 2. Próba przez natywne generowanie obrazów w rodzinie Gemini (darmowy i płatny pakiet Google AI)
             const geminiImageModels = [
                 'gemini-2.5-flash-image',
                 'gemini-2.0-flash-preview-image-generation',
@@ -2050,7 +2045,7 @@
             return {
                 url: '',
                 error: lastApiError
-                    ? `Google AI nie zwróciło obrazu (${lastApiError}). Sprawdź limit darmowego pakietu w Google AI Studio.`
+                    ? `Google AI nie zwróciło obrazu (${lastApiError}). Sprawdź limit pakietu w Google AI Studio.`
                     : 'Google AI nie zwróciło obrazu — upewnij się, że Twój klucz API z Google AI Studio jest aktywny.'
             };
         }
@@ -3406,7 +3401,6 @@
             const ctxLower = String(sceneContext || '').toLowerCase();
             const c = gameState?.character || {};
 
-            // 0. Sprawdzenie zaklęcia / zdolności z Księgi Zaklęć bohatera wraz z kontrolą dostępnego MP
             const heroSpells = Array.isArray(c.spells) ? c.spells : [];
             for (const sp of heroSpells) {
                 const spNameLower = String(sp.name || '').toLowerCase();
@@ -3440,7 +3434,6 @@
                 }
             }
 
-            // 1. Ustalenie adresata rozmowy (gospodarz tawerny lub napotkany NPC)
             const keeper = gameState?.chronicle?.innkeeperProfile;
             const keeperNpc = (gameState?.npcs || []).find(n =>
                 keeper && n.secretRealName && n.secretRealName.toLowerCase() === keeper.realName.toLowerCase()
@@ -3449,7 +3442,6 @@
                 ? keeperNpc.name
                 : (keeper ? keeper.genitive : 'rozmówcy');
 
-            // 2. Kontrola przeczeń ("nie o złoto", "bez targowania", "nie pytam o cenę") zanim zadziałają reguły finansowe
             const negatedMoney = /(nie\s+(chodzi|pytam|proszę|prosiłem|prosiłam|mówię)\s+o\s+(złot|koron|pieniądz|zapłat|stawk)|nie\s+o\s+(złot|koron|pieniądz|zapłat|stawk)|bez\s+(złot|koron|targowani))/i.test(lower);
             const asksForExplanation = /(wyjaśni|wytłumacz|powiedz\s+(mi\s+)?(coś\s+)?więcej|szczegół|o\s+co\s+chodzi|na\s+temat\s+(tego\s+)?zleceni|dlaczego|po\s+co)/i.test(lower);
 
@@ -3464,7 +3456,6 @@
                 };
             }
 
-            // 3. Reguły dla wszystkich 25 umiejętności (wyłącznie przy jednoznacznej intencji!)
             const rules = [
                 { keywords: ['zastrasz', 'groź', 'pogroź', 'warknij', 'pięścią w stół', 'pięścią w blat', 'wymuś', 'rozkaz', 'nie ruszaj', 'siadaj', 'pożałuj'], skillId: 'zastraszanie', skillName: 'Zastraszanie', dc: 13, reason: `Próba zastraszenia ${targetNpcLabel}` },
                 { keywords: ['łuk', 'kuszą', 'kusz', 'strzel', 'bełt', 'rzucam sztylet', 'ciskam nożem'], skillId: 'bron_dystansowa', skillName: 'Broń dystansowa', dc: 13, reason: 'Atak dystansowy wymagający pewnej ręki' },
@@ -3532,7 +3523,7 @@
 1. Czy ta akcja wymaga rzutu kością k20 (requiresRoll: true), czy jest prostym, neutralnym pytaniem bez ryzyka odmowy (requiresRoll: false). Jeśli gracz naciska na nieufnego rozmówcę, żąda ujawnienia imienia/kryjówki, targuje się, kłamie, grozi, skrada się lub bada poszlaki — ustaw requiresRoll: true!
 2. Która z 25 umiejętności najlepiej pasuje do intencji gracza.
 3. Jeśli requiresRoll = true, ustal realistyczny Stopień Trudności (dc od 10 do 16).
-4. Podaj krótkie, 1-zdaniowe uzasadnienie poprawną polszczyzną.
+4. Podaj krótkie, 1-zdaniowe uzasadnienie nienaganną, poprawną ortograficznie i fleksyjnie polszczyzną (np. „poborcom”, nie „pobórcom”; „kuszą”, nie „kuszem”).
 
 Dostępne umiejętności (skillId): ${validSkills.join(', ')}.
 
@@ -3995,9 +3986,12 @@ Zasady odkrywania przeszłości gracza (KRYTYCZNE):
 TRWAŁA PAMIĘĆ ŚWIATA I KONSEKWENCJI (OBOWIĄZKOWE DO UWZGLĘDNIANIA):
 ${longTermMemory}
 
-Zasady poprawnej polszczyzny, fleksji ras i stylu (BARDZO WAŻNE):
-- Pisz nienaganną, naturalną polszczyzną literacką bez kalk składniowych i błędów fleksyjnych!
-- Zwracaj szczególną uwagę na odmianę nazw ras w zależności od płci postaci:
+Zasady poprawnej polszczyzny, ortografii, fleksji ras i stylu (BARDZO WAŻNE — ZERO BŁĘDÓW JĘZYKOWYCH):
+- Przed zwróceniem odpowiedzi sprawdź uważnie każde słowo w narracji, dialogach i wyborach pod kątem poprawności ortograficznej i fleksyjnej języka polskiego!
+- Unikaj typowych błędów fleksyjnych:
+  • Poprawna odmiana rzeczownika „poborca”: celownik liczby mnogiej to wyłącznie „poborcom” (NIGDY „pobórcom”!).
+  • Poprawna odmiana rzeczownika „kusza” (rodzaj żeński): narzędnik „z kuszą” (NIGDY „z kuszem”!), biernik „kuszę”, dopełniacz „kuszy”.
+  • Poprawna odmiana rzeczowników z -ca/-rca (dozorca → dozorcom, zdrajca → zdrajcom, kupiec → kupcom).
   • Diabelstwo to rzeczownik rodzaju nijakiego — NIGDY nie pisz „starszej diabelstwa” ani „młodego diabelstwa”! Zamiast tego pisz poprawnie: „starszej kobiety krwi diabelstw”, „młodego mężczyzny o diabelskiej krwi”, „rogatego diabelstwa” albo „karczmarki/karczmarza”.
   • Elf / Elfka: „młodego elfa” (mężczyzna) lub „młodej elfki” (kobieta).
   • Krasnolud / Krasnoludka: „brodatego krasnoluda” (mężczyzna) lub „krępej krasnoludki” (kobieta).
@@ -4028,7 +4022,7 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
   ]
 }`;
 
-                const userPrompt = `Dotychczasowy przebieg sceny:\n${recentContext}\n\nNajnowsza akcja gracza: "${playerText}". ${rollResult ? `Wynik rzutu kością: ${rollResult.success ? 'SUKCES' : 'PORAŻKA'} (wynik ${rollResult.total} przeciwko ST ${rollResult.dc}).` : 'Akcja wykonana bez rzutu kością.'}\nRozwiń fabułę w rozbudowany, wieloakapitowy sposób bezpośrednio odpowiadając na intencję gracza.`;
+                const userPrompt = `Dotychczasowy przebieg sceny:\n${recentContext}\n\nNajnowsza akcja gracza: "${playerText}". ${rollResult ? `Wynik rzutu kością: ${rollResult.success ? 'SUKCES' : 'PORAŻKA'} (wynik ${rollResult.total} przeciwko ST ${rollResult.dc}).` : 'Akcja wykonana bez rzutu kością.'}\nRozwiń fabułę w rozbudowany, wieloakapitowy sposób bezpośrednio odpowiadając na intencję gracza i dbając o nieskazitelną poprawność języka polskiego.`;
 
                 const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${activeKey}`, {
                     method: 'POST',
@@ -4038,7 +4032,7 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
                         systemInstruction: { parts: [{ text: systemPrompt }] },
                         generationConfig: {
                             responseMimeType: 'application/json',
-                            temperature: 0.95
+                            temperature: 0.92
                         }
                     })
                 });
