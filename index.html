@@ -225,6 +225,7 @@
     <header class="app-top-header sticky top-0 z-40 w-full bg-ogt-bg/95 backdrop-blur-md border-b border-ogt-border px-3.5 sm:px-6 flex items-center justify-between shrink-0">
         <div class="flex items-center gap-2.5">
             <span class="font-gothic text-3xl text-white tracking-wider leading-none drop-shadow">MFS</span>
+            <span id="app-version-badge" class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-ogt-card border border-ogt-border text-ogt-amber">v2.4.0</span>
             <span id="header-epithet-badge" class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-ogt-roseDark border border-ogt-roseBorder text-ogt-roseSoft"></span>
         </div>
 
@@ -295,7 +296,7 @@
     <main id="main-menu-screen" class="hidden flex-1 overflow-y-auto px-3.5 sm:px-6 pt-6 pb-20 w-full">
         <div class="max-w-xl mx-auto w-full space-y-6 animate-entry">
             <div class="text-center space-y-2 pt-2">
-                <div class="text-[10px] font-bold tracking-[0.28em] text-ogt-rose uppercase">DARK FANTASY TEXT RPG</div>
+                <div class="text-[10px] font-bold tracking-[0.28em] text-ogt-rose uppercase">DARK FANTASY TEXT RPG • AKTUALIZACJA v2.4.0</div>
                 <h1 class="font-gothic text-4xl sm:text-5xl text-white drop-shadow">My Fantasy Story</h1>
                 <p class="text-xs text-ogt-muted max-w-md mx-auto leading-relaxed">
                     Wybierz jedną z zapisanych kronik, wczytaj plik z urządzenia lub rozpocznij nową opowieść w świecie pełnym tajemnic.
@@ -883,18 +884,82 @@
     <!-- LOGIKA APLIKACJI JAVASCRIPT (GEMINI API + IMAGEN 3 + ENGINE)          -->
     <!-- ===================================================================== -->
     <script>
+        const APP_VERSION = '2.4.0';
         const apiKey = "";
         const CUSTOM_API_KEY_STORAGE = 'mfs_custom_gemini_api_key_v1';
         const STORAGE_KEY = 'mfs_chronicle_autosave_v1';
         const SAVE_SLOT_PREFIX = 'mfs_chronicle_slot_';
         const USED_OPENINGS_KEY = 'mfs_used_opening_ids_v1';
 
-        function getActiveGeminiApiKey() {
-            try {
-                const saved = (localStorage.getItem(CUSTOM_API_KEY_STORAGE) || '').trim();
-                if (saved) return saved;
-            } catch (e) {}
-            return apiKey;
+        function migrateAndRepairGameState(rawState) {
+            if (!rawState || typeof rawState !== 'object' || !rawState.character) return rawState;
+            const st = rawState;
+            const previousVersion = st.appVersion || '2.0.0';
+            st.appVersion = APP_VERSION;
+
+            const c = st.character;
+            if (!Array.isArray(c.items)) c.items = [];
+            if (!Array.isArray(c.spells)) c.spells = [];
+            if (!Array.isArray(c.backstoryRevealedTo)) c.backstoryRevealedTo = [];
+            if (!c.skills || typeof c.skills !== 'object') c.skills = {};
+            if (!c.skillXp || typeof c.skillXp !== 'object') c.skillXp = {};
+            if (typeof c.level !== 'number' || c.level < 1) c.level = 1;
+            if (typeof c.xp !== 'number') c.xp = 0;
+            if (typeof c.nextLevelXp !== 'number' || c.nextLevelXp < 10) c.nextLevelXp = 30;
+            if (typeof c.baseMaxHp !== 'number' || c.baseMaxHp < 10) c.baseMaxHp = c.hp || 22;
+            if (typeof c.hp !== 'number' || c.hp < 1) c.hp = c.baseMaxHp;
+            if (typeof c.maxMp !== 'number') c.maxMp = 12;
+            if (typeof c.mp !== 'number') c.mp = c.maxMp;
+            if (typeof c.gold !== 'number') c.gold = 15;
+
+            if (!st.chronicle || typeof st.chronicle !== 'object') {
+                st.chronicle = {
+                    cityName: 'Oakhaven',
+                    tavernName: 'Pod Pękniętym Dzwonem',
+                    sceneTitle: 'Sala główna',
+                    timeOfDay: 'WIECZÓR',
+                    turnCounter: 1,
+                    storyEntries: [],
+                    consequences: [],
+                    playerDecisionsLog: []
+                };
+            }
+            if (!Array.isArray(st.chronicle.storyEntries)) st.chronicle.storyEntries = [];
+            if (!Array.isArray(st.chronicle.consequences)) st.chronicle.consequences = [];
+            if (!Array.isArray(st.chronicle.playerDecisionsLog)) st.chronicle.playerDecisionsLog = [];
+
+            if (!Array.isArray(st.npcs)) st.npcs = [];
+            if (!Array.isArray(st.party)) st.party = [];
+            if (!Array.isArray(st.quests)) st.quests = [];
+            if (!Array.isArray(st.choices) || st.choices.length === 0) {
+                st.choices = [
+                    { text: 'Rozejrzyj się uważnie i dopytaj o szczegóły obecnej sytuacji.', skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
+                    { text: 'Zbadaj dokładnie otoczenie w poszukiwaniu ukrytych poszlak.', skillId: 'sledztwo', skillName: 'Śledztwo', dc: 12, isNoRoll: false }
+                ];
+            }
+
+            // Naprawa brakujących zadań, jeśli gracz ma już zapisaną rozgrywkę bez aktywnego zlecenia
+            if (st.quests.length === 0 && st.chronicle.storyEntries.length > 0) {
+                const keeper = st.chronicle.innkeeperProfile;
+                const keeperNpc = st.npcs.find(n => keeper && n.secretRealName && n.secretRealName.toLowerCase() === keeper.realName.toLowerCase());
+                const giverName = (keeperNpc && keeperNpc.nameRevealed)
+                    ? keeperNpc.name
+                    : (keeper ? keeper.nominative : (st.npcs[0]?.name || 'Zleceniodawca'));
+                const city = st.chronicle.cityName || 'Oakhaven';
+                const tavern = st.chronicle.tavernName || 'tawernie';
+                st.quests.push({
+                    id: 'q_migrated_' + Date.now(),
+                    title: `Tajemnica z „${tavern}”`,
+                    giver: giverName,
+                    objective: `Wyjaśnij sprawę zleconą w ${city} i zdobądź dowody`,
+                    reward: '25 koron i zaufanie w mieście',
+                    desc: `${giverName} wciągnął Cię w niebezpieczną sprawę w mieście ${city}. Doprowadź śledztwo do końca i odkryj, kto stoi za kulisami wydarzeń.`,
+                    status: 'active'
+                });
+            }
+
+            st._migratedFromVersion = previousVersion !== APP_VERSION ? previousVersion : '';
+            return st;
         }
 
         function openApiKeyModal() {
@@ -1429,6 +1494,7 @@
 
         function saveGame() {
             if (!gameState) return;
+            gameState.appVersion = APP_VERSION;
             gameState.savedAt = new Date().toLocaleString('pl-PL');
             safeSetStorageItem(STORAGE_KEY, gameState);
         }
@@ -1439,9 +1505,10 @@
                 if (!raw) return false;
                 const parsed = JSON.parse(raw);
                 if (!parsed || !parsed.character || !parsed.chronicle) return false;
-                gameState = parsed;
+                gameState = migrateAndRepairGameState(parsed);
                 currentTurnChoices = gameState.choices || [];
                 showFullStoryHistory = false;
+                saveGame();
                 return true;
             } catch (e) {
                 return false;
@@ -1544,13 +1611,19 @@
                 if (!raw) return;
                 const parsed = JSON.parse(raw);
                 if (!parsed || !parsed.character) return;
-                gameState = parsed;
+                gameState = migrateAndRepairGameState(parsed);
+                const migratedFrom = gameState._migratedFromVersion;
+                delete gameState._migratedFromVersion;
                 currentTurnChoices = gameState.choices || [];
                 showFullStoryHistory = false;
                 saveGame();
                 enterGameScreen();
                 scrollStoryToBottom();
-                showToast(`Wczytano kronikę: ${gameState.character.name}`);
+                if (migratedFrom) {
+                    showToast(`Zaktualizowano zapis z ${migratedFrom} do ${APP_VERSION} ✓`);
+                } else {
+                    showToast(`Wczytano kronikę: ${gameState.character.name}`);
+                }
             } catch (e) {
                 showToast('Nie udało się wczytać zapisu.');
             }
@@ -2614,6 +2687,7 @@
             const localizedOpeningNarration = opening.narration.replace(/Oakhaven/g, worldIntro.cityName);
 
             gameState = {
+                appVersion: APP_VERSION,
                 character: {
                     name: nameVal,
                     gender: selectedGender,
@@ -4015,10 +4089,12 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
   "heroXpReward": 8,
   "heroXpReason": "Powód przyznania PD",
   "npcUpdate": { "name": "Karczmarz", "isNameKnown": false, "revealedName": "", "race": "Człowiek", "role": "Właściciel karczmy", "reputationDelta": 5, "romanceDelta": 0, "clue": "" },
+  "newQuest": { "title": "Opcjonalny tytuł nowego zadania jeśli gracz podejmuje się zlecenia lub poznaje jego cel", "giver": "Imię lub miano zleceniodawcy", "objective": "Konkretny cel", "reward": "Nagroda", "desc": "Opis zlecenia" },
+  "completedQuestTitle": "",
   "choices": [
     { "text": "Opcja 1", "skillId": "perswazja", "skillName": "Perswazja", "dc": 0, "isNoRoll": true },
-    { "text": "Opcja 2", "skillId": "sledztwo", "skillName": "Śledztwo", "dc": 12, "isNoRoll": false },
-    { "text": "Opcja 3", "skillId": "zastraszanie", "skillName": "Zastraszanie", "dc": 13, "isNoRoll": false }
+    { "text": "Opcja 2", "skillId": "sledztwo", "skillName": "Śledztwo", "dc: 12, "isNoRoll": false },
+    { "text": "Opcja 3", "skillId": "zastraszanie", "skillName": "Zastraszanie", "dc: 13, "isNoRoll": false }
   ]
 }`;
 
@@ -4114,23 +4190,55 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
                 }
 
                 if (parsed.newQuest && parsed.newQuest.title) {
-                    const questDesc = (parsed.newQuest.desc || '').trim()
-                        || (parsed.newQuest.objective ? `Cel: ${parsed.newQuest.objective}. Wyrusz śladem wskazówek zdobytych w tawernie.` : 'Szczegóły zlecenia zapisane w dzienniku bohatera.');
+                    const alreadyHasQuest = (gameState.quests || []).some(
+                        item => item.title.toLowerCase() === String(parsed.newQuest.title).trim().toLowerCase()
+                    );
+                    if (!alreadyHasQuest) {
+                        const questDesc = (parsed.newQuest.desc || '').trim()
+                            || (parsed.newQuest.objective ? `Cel: ${parsed.newQuest.objective}. Wyrusz śladem wskazówek zdobytych w tawernie.` : 'Szczegóły zlecenia zapisane w dzienniku bohatera.');
+                        gameState.quests.push({
+                            id: 'q_' + Date.now(),
+                            title: parsed.newQuest.title,
+                            giver: sanitizeUnrevealedNamesInText(parsed.newQuest.giver || 'Karczmarz', parsed.npcUpdate),
+                            objective: parsed.newQuest.objective || '',
+                            reward: parsed.newQuest.reward || '',
+                            desc: sanitizeUnrevealedNamesInText(questDesc, parsed.npcUpdate),
+                            status: 'active'
+                        });
+                        gameState.chronicle.storyEntries.push({
+                            type: 'card',
+                            icon: 'fa-scroll',
+                            kicker: 'NOWE ZADANIE',
+                            title: parsed.newQuest.title,
+                            subtitle: sanitizeUnrevealedNamesInText(questDesc, parsed.npcUpdate)
+                        });
+                    }
+                } else if (Array.isArray(gameState.quests) && gameState.quests.filter(q => q.status !== 'completed').length === 0) {
+                    // Gwarancja dopisania zadania po pierwszej wymianie zdań, jeśli API nie zwróciło jeszcze obiektu newQuest
+                    const keeper = gameState.chronicle?.innkeeperProfile;
+                    const keeperNpc = (gameState.npcs || []).find(n => keeper && n.secretRealName && n.secretRealName.toLowerCase() === keeper.realName.toLowerCase());
+                    const giverLabel = (keeperNpc && keeperNpc.nameRevealed)
+                        ? keeperNpc.name
+                        : sanitizeUnrevealedNamesInText(parsed.npcUpdate?.name || (keeper ? keeper.nominative : 'Gospodarz'), parsed.npcUpdate);
+                    const city = gameState.chronicle?.cityName || 'Oakhaven';
+                    const tavern = gameState.chronicle?.tavernName || 'tawernie';
+                    const autoQuestTitle = `Zlecenie z „${tavern}” (${city})`;
+                    const autoQuestDesc = `${giverLabel} wtajemniczył Cię w sprawę w mieście ${city}. Zbadaj wskazane tropy i odkryj prawdę kryjącą się za tym zleceniem.`;
                     gameState.quests.push({
-                        id: 'q_' + Date.now(),
-                        title: parsed.newQuest.title,
-                        giver: sanitizeUnrevealedNamesInText(parsed.newQuest.giver || 'Karczmarz', parsed.npcUpdate),
-                        objective: parsed.newQuest.objective || '',
-                        reward: parsed.newQuest.reward || '',
-                        desc: sanitizeUnrevealedNamesInText(questDesc, parsed.npcUpdate),
+                        id: 'q_auto_' + Date.now(),
+                        title: autoQuestTitle,
+                        giver: giverLabel,
+                        objective: `Zbadaj tropy w lokacji ${gameState.chronicle?.sceneTitle || city}`,
+                        reward: '25 koron i reputacja w mieście',
+                        desc: autoQuestDesc,
                         status: 'active'
                     });
                     gameState.chronicle.storyEntries.push({
                         type: 'card',
                         icon: 'fa-scroll',
                         kicker: 'NOWE ZADANIE',
-                        title: parsed.newQuest.title,
-                        subtitle: sanitizeUnrevealedNamesInText(questDesc, parsed.npcUpdate)
+                        title: autoQuestTitle,
+                        subtitle: autoQuestDesc
                     });
                 }
 
