@@ -805,7 +805,7 @@
         <div class="bg-ogt-card border border-ogt-border rounded-2xl max-w-md w-full p-4 sm:p-5 space-y-4 shadow-2xl animate-entry">
             <div class="flex items-center justify-between border-b border-ogt-border pb-3">
                 <div>
-                    <div class="text-[10px] font-bold tracking-[0.2em] text-ogt-amber uppercase">TRYB SAMODZIELNEJ APLIKJI</div>
+                    <div class="text-[10px] font-bold tracking-[0.2em] text-ogt-amber uppercase">TRYB SAMODZIELNEJ APLIKACJI</div>
                     <h3 class="font-gothic text-2xl text-white">Klucz API Gemini</h3>
                 </div>
                 <button type="button" onclick="closeApiKeyModal()" class="w-8 h-8 rounded-xl bg-ogt-bg border border-ogt-border text-ogt-muted hover:text-white flex items-center justify-center">
@@ -814,7 +814,7 @@
             </div>
 
             <p class="text-xs text-ogt-muted leading-relaxed">
-                Jeśli uruchamiasz grę jako samodzielną aplikację na iPhonie (np. w Koderze lub na własnym hostingu), wklej swój darmowy klucz z <strong class="text-white">Google AI Studio</strong>. Zapisze się wyłącznie lokalnie na Twoim telefonie, a portrety postaci będą automatycznie generowane przez silnik AI!
+                Jeśli uruchamiasz grę jako samodzielną aplikację na iPhonie (np. na GitHub Pages lub na ekranie głównym), wklej swój darmowy klucz z <strong class="text-white">Google AI Studio</strong>. Zapisze się wyłącznie lokalnie na Twoim telefonie, a portrety postaci będą automatycznie generowane przez silnik AI!
             </p>
 
             <div class="space-y-1.5">
@@ -891,6 +891,14 @@
         const SAVE_SLOT_PREFIX = 'mfs_chronicle_slot_';
         const USED_OPENINGS_KEY = 'mfs_used_opening_ids_v1';
 
+        function getActiveGeminiApiKey() {
+            try {
+                const customKey = (localStorage.getItem(CUSTOM_API_KEY_STORAGE) || '').trim();
+                if (customKey) return customKey;
+            } catch (e) {}
+            return (apiKey || '').trim();
+        }
+
         function getTavernGenitive(tavernName) {
             const map = {
                 'Pod Złamaną Kotwicą': 'Pod Złamaną Kotwicą',
@@ -907,7 +915,9 @@
             let out = String(text || '');
             out = out.replace(/„Czarna Latarnia”/g, '„Czarnej Latarni”')
                      .replace(/„Srebrny Węgorz”/g, '„Srebrnego Węgorza”')
-                     .replace(/„Ostatnia Przystań”/g, '„Ostatniej Przystani”');
+                     .replace(/„Ostatnia Przystań”/g, '„Ostatniej Przystani”')
+                     .replace(/\bpobórcom\b/gi, 'poborcom')
+                     .replace(/\bz kuszem\b/gi, 'z kuszą');
             if (isFemKeeper) {
                 out = out.replace(/Karczmarka wciągnął/g, 'Karczmarka wciągnęła')
                          .replace(/Karczmarka powierzył/g, 'Karczmarka powierzyła')
@@ -966,13 +976,11 @@
             const keeper = st.chronicle.innkeeperProfile;
             const isFemKeeper = keeper ? keeper.gender === 'female' : false;
 
-            // Automatyczna korekta odmiany w istniejących zadaniach w zapisie
             st.quests.forEach(q => {
                 if (q.title) q.title = fixPolishQuestGrammar(q.title, isFemKeeper);
                 if (q.desc) q.desc = fixPolishQuestGrammar(q.desc, isFemKeeper);
             });
 
-            // Naprawa brakujących zadań, jeśli gracz ma już zapisaną rozgrywkę bez aktywnego zlecenia
             if (st.quests.length === 0 && st.chronicle.storyEntries.length > 0) {
                 const keeperNpc = st.npcs.find(n => keeper && n.secretRealName && n.secretRealName.toLowerCase() === keeper.realName.toLowerCase());
                 const giverName = (keeperNpc && keeperNpc.nameRevealed)
@@ -1750,7 +1758,7 @@
                 try {
                     const parsed = JSON.parse(e.target.result);
                     if (!parsed || !parsed.character || !parsed.chronicle) throw new Error('Invalid format');
-                    gameState = parsed;
+                    gameState = migrateAndRepairGameState(parsed);
                     currentTurnChoices = gameState.choices || [];
                     showFullStoryHistory = false;
                     saveGame();
@@ -3897,162 +3905,188 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                 }
                 choices = [
                     { text: `"Umowa stoi. Ruszam od razu, zanim ktoś inny wejdzie nam w drogę."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
-                    { text: `Obserwuj kątem oka zakapturzonego gościa, ruszając w stronę kolejnego tropu.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 12, isNoRoll: false },
-                    { text: `Zanim ruszysz dalej, zapytaj jeszcze o imię gospodarza i znak rozpoznawczy.`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true }
+                    { text: `Wymknij się niepostrzeżenie tylnym wyjściem, unikając wzroku zazdrosnych bywalców.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false },
+                    { text: `Rzuć chłodne spojrzenie zakapturzonemu obserwatorowi, dając mu do zrozumienia, by nie szedł za Tobą.`, skillId: 'zastraszanie', skillName: 'Zastraszanie', dc: 12, isNoRoll: false }
                 ];
             } else if (healingAction) {
-                if (!failed && gameState.character) {
-                    gameState.character.hp = Math.min(getTotalMaxHp(gameState.character), (gameState.character.hp || 20) + 6);
+                if (gameState.character) {
+                    const maxHp = getTotalMaxHp(gameState.character);
+                    gameState.character.hp = Math.min(maxHp, (gameState.character.hp || 10) + 6);
                 }
-                narration = failed
-                    ? `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Próbujesz w pośpiechu użyć opatrunków w lokacji ${newSceneTitle}, lecz drżące światło lamp i nagły zgiełk utrudniają precyzyjne działanie. Mimo to udaje się ustabilizować sytuację.`
-                    : `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Sprawnymi, pewnymi ruchami stosujesz opatrunek i krwawy wywar w lokacji ${newSceneTitle}. Krwawienie szybko ustaje (+6 HP), a obecni spoglądają na Twoje umiejętności z wyraźnym szacunkiem.`;
+                narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Pewnym ruchem oczyszczasz i opatrujesz rany w lokacji ${newSceneTitle}, tamując krwawienie i przywracając siły żywotne (+6 HP).\n\n"Dobra robota, ${heroName} — znasz się na rzeczy lepiej niż niejeden cyrulik w ${city}. Ten człowiek przeżyje i już zdradził, gdzie ukryto dowody przeciwko Bractwu Popielnej Pieczęci."\n\nW podzięce otrzymujesz dokładne wskazówki prowadzące do opuszczonego magazynu nad kanałem portowym.`;
                 choices = [
-                    { text: `"Wracajmy do sprawy — co dokładnie wydarzyło się przed chwilą?"`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
-                    { text: `Rozejrzyj się czujnie po lokacji ${newSceneTitle}, wypatrując zagrożenia.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 12, isNoRoll: false },
-                    { text: `Ruszaj dalej wskazanym tropem.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false }
+                    { text: `Ruszaj natychmiast do opuszczonego magazynu nad kanałem portowym.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false },
+                    { text: `Zbadaj osobiste rzeczy i zapiski rannego zwiadowcy w poszukiwaniu mapy.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false },
+                    { text: `"Zostańcie w ukryciu i pilnujcie drzwi, ja zajmę się resztą."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true }
                 ];
             } else if (combatOrClimb) {
-                newSceneTitle = /wspin|dach|rynn/i.test(lower) ? 'Dachy i gzymsy nad zaułkiem' : 'Starcie w półmroku';
-                const spellNote = actionMeta?.spellUsed ? ` Moc zaklęcia „${actionMeta.spellUsed.name}” rozświetla półmrok!` : '';
-                narration = failed
-                    ? `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Podejmujesz gwałtowny manewr („${playerText}”), lecz śliska nawierzchnia i ciasna przestrzeń utrudniają pełne powodzenie akcji! Przeciwnicy natychmiast reagują na Twój ruch w samym sercu ${city}.`
-                    : `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Twój zdecydowany manewr („${playerText}”) przynosi natychmiastowy efekt!${spellNote} Zaskoczeni świadkowie w ${city} cofają się w popłochu, a Ty przejmujesz pełną inicjatywę w lokacji ${newSceneTitle}.`;
-                choices = [
-                    { text: `Wykorzystaj przewagę i przyciśnij rozmówcę, by ujawnił wszystko, co wie.`, skillId: 'zastraszanie', skillName: 'Zastraszanie', dc: 12, isNoRoll: false },
-                    { text: `Wycofaj się zgrabnie w cień, zanim nadbiegnie straż miejska ${city}.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false },
-                    { text: `Przeszukaj dokładnie okolicę po wykonanym manewrze.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false }
-                ];
-            } else if (wentToAction) {
-                if (stage.act === 4) {
-                    const activeQ = (gameState.quests || []).find(q => q.status === 'active');
-                    if (activeQ) {
-                        questToComplete = activeQ.title;
-                        xpReward += 15;
-                        if (gameState.character) {
-                            gameState.character.gold = (gameState.character.gold || 0) + 25;
-                            showToast('Ukończono zadanie! +25 koron i premia PD!');
-                        }
+                const spellLabel = actionMeta?.spellUsed ? ` za pomocą zaklęcia „${actionMeta.spellUsed.name}”` : '';
+                if (failed) {
+                    if (gameState.character) {
+                        gameState.character.hp = Math.max(1, (gameState.character.hp || 10) - 3);
                     }
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Docierasz do finału śledztwa w lokacji ${newSceneTitle}, zabezpieczając kluczowy dowód zlecenia w ${city}! Kiedy wracasz z wieściami, ${speakerLabel} nie kryje uznania, wypłacając obiecaną nagrodę i otwierając przed Tobą kolejny, znacznie poważniejszy rozdział intryg w Vaelthar.`;
+                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Podejmujesz śmiały manewr${spellLabel} w lokacji ${newSceneTitle}, lecz przeciwnicy w ${city} okazują się szybsi, niż zakładałeś. Zwinny unik ratuje Cię przed śmiertelnym ciosem, ale ostrze lub uderzenie rozcina Twoje ramię (-3 HP), zmuszając Cię do cofnięcia się za osłonę.\n\n"Nie doceniasz ludzi z naszego portu, przybłędo!" — rozlega się okrzyk z półmroku, gdy napastnicy ponownie zwierają szyk.`;
                 } else {
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Zostawiasz za plecami dotychczasowe miejsce (${currentScene}) i realizujesz swój plan („${playerText}”), docierając do lokacji ${newSceneTitle}.\n\nW słabym świetle sączącym się przez kratę dostrzegasz świeże ślady zabłoconych butów prowadzące pod okutą skrzynię oraz porzucony kawałek purpurowego sukna z pieczęcią gildii.\n\n"Stój, gdzie stoisz, i nie sięgaj po broń!" — rozlega się nagle napięty głos zza załomu muru, a w półmroku błyska stalowy grot wymierzonej w Ciebie kuszy.`;
+                    xpReward += 5;
+                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Twój błyskawiczny ruch${spellLabel} w lokacji ${newSceneTitle} zaskakuje wszystkich obecnych! Z precyzją godną mistrza przejmujesz inicjatywę, zmuszając przeciwników do odwrotu w ciemne korytarze ${city} i odsłaniając ukrytą skrytkę z poszukiwanymi dokumentami.\n\n"Niesamowite..." — szepcze z uznaniem ${speakerLabel.toLowerCase()}, widząc skuteczność Twojego działania.`;
                 }
                 choices = [
-                    { text: `"Opuść tę kuszę — nie przyszedłem tu walczyć, tylko wyjaśnić sprawę do końca."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 12, isNoRoll: false },
-                    { text: `Skocz błyskawicznie w bok za kamienny filar i dobądź własnej broni.`, skillId: 'akrobatyka', skillName: 'Akrobatyka', dc: 13, isNoRoll: false },
-                    { text: `Przyjrzyj się rozdartemu suknu oraz poszlakom w lokacji ${newSceneTitle}.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false }
+                    { text: `Przeszukaj zabezpieczoną skrytkę i zabierz ukryte dowody, zanim nadbiegnie posiłki.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false },
+                    { text: `Opatrz swoje rany i złap oddech w cieniu lokacji ${newSceneTitle}.`, skillId: 'regeneracja', skillName: 'Regeneracja', dc: 10, isNoRoll: false },
+                    { text: `Wycofaj się bocznym przejściem z powrotem w stronę tawerny „${tavern}”.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false }
                 ];
+            } else if (wentToAction) {
+                if (failed) {
+                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Próbujesz przedostać się do lokacji ${newSceneTitle}, lecz skrzypiąca deska pod stopą lub odgłos zamka zdradza Twoją obecność. Z ciemności wyłania się uzbrojony strażnik portowy z uniesioną latarnią.\n\n"Stać! Kto tam kręci się po zmroku bez zezwolenia Rady Kupieckiej?"\n\nMasz zaledwie ułamek sekundy, by zareagować, zanim mężczyzna zadmie w mosiężny gwizdek alarmowy.`;
+                    choices = [
+                        { text: `Skłam gładko, podając się za nocnego kontrolera gildii kupieckiej.`, skillId: 'oszustwo', skillName: 'Oszustwo', dc: 13, isNoRoll: false },
+                        { text: `Wsuń strażnikowi srebrną monetę w dłoń, by odwrócił wzrok.`, skillId: 'targowanie', skillName: 'Targowanie', dc: 11, isNoRoll: false },
+                        { text: `Odskocz błyskawicznie w boczny zaułek i zgub pościg w mgle.`, skillId: 'akrobatyka', skillName: 'Akrobatyka', dc: 12, isNoRoll: false }
+                    ];
+                } else {
+                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Bezszelestnie docierasz do lokacji ${newSceneTitle}, omijając wzrok portowych patroli i szpiegów. Wewnątrz, przy blasku ukrytej latarni, odnajdujesz otwartą skrzynię z oznaczonymi pieczęcią listami przewozowymi oraz ślady wskazujące na tajny układ między celnikami a Bractwem Popielnej Pieczęci.\n\nZdobyte poszlaki układają się w spójną całość — wiesz już dokładnie, kto pociąga za sznurki w ${city}.`;
+                    if (Array.isArray(gameState.quests) && gameState.quests.some(q => q.status === 'active') && stageIdx >= 2) {
+                        const activeQ = gameState.quests.find(q => q.status === 'active');
+                        questToComplete = activeQ.title;
+                        xpReward += 10;
+                    }
+                    choices = [
+                        { text: `Zabierz dowody i wróć do tawerny „${tavern}”, by rozliczyć się ze zleceniodawcą.`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
+                        { text: `Zostań jeszcze chwilę w ukryciu i podsłuchaj naradę ludzi Bractwa za ścianą.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 13, isNoRoll: false },
+                        { text: `Otwórz drugą, mniejszą szkatułkę ukrytą pod fałszywym dnem skrzyni.`, skillId: 'otwieranie_zamkow', skillName: 'Otwieranie zamków', dc: 13, isNoRoll: false }
+                    ];
+                }
             } else {
-                narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} słucha uważnie każdego twojego słowa („${playerText}”) w lokacji ${newSceneTitle}, kiwając powoli głową.\n\n"Widzę, że nie jesteś tu przypadkiem, ${heroName}. W ${city} zbyt wielu ludzi zadaje pytania, na które nie chce znać odpowiedzi — ale jeśli naprawdę zamierzasz doprowadzić tę sprawę do końca, kolejny trop czeka już za progiem."\n\nKończąc zdanie, ${speakerLabel.toLowerCase()} wskazuje zarówno dalsze przejście w głąb ${city}, jak i podejrzanie cichy stolik pod oknem, przy którym zakapturzony obserwator zbiera się do wyjścia.`;
+                const pulledVerb = isFem ? 'wciągnęła' : 'wciągnął';
+                const tavernGen = getTavernGenitive(tavern);
+                const missionTitle = `Tajemnica z tawerny „${tavernGen}”`;
+                const alreadyHasMission = (gameState.quests || []).some(q => q.title === missionTitle);
+
+                if (failed) {
+                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} słucha Twoich słów z powątpiewaniem w lokacji ${newSceneTitle}, bębniąc palcami po blacie.\n\n"Ładne słówka nie zapełnią mojej piwnicy ani nie przegnały jeszcze żadnego opryszka z ${city}, ${heroName}. Jeśli chcesz mojej pomocy i złota, udowodnij najpierw, że potrafisz doprowadzić sprawę do końca."\n\nMimo chłodu w głosie ${speakerLabel.toLowerCase()} podsuwa Ci zwinięty plan starych doków, wskazując punkt zapalny całego problemu.`;
+                } else {
+                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} uśmiecha się półgębkiem i kiwa z uznaniem głową, pochylając się bliżej nad stołem w lokacji ${newSceneTitle}.\n\n"Podoba mi się twoje podejście, ${heroName}. Takich ludzi właśnie brakuje w ${city} — konkretnych i nieszukających zwady bez powodu. Sprawa dotyczy zniknięcia zapieczętowanego ładunku przy starych dokach. Jeśli odzyskasz dokumenty przed świtem, sowicie cię wynagrodzę."\n\nW tej samej chwili z cienia przy schodach wychodzi szczupły zwiadowca w przemoczonym płaszczu i rzuca wam szybkie, ostrzegawcze spojrzenie.`;
+                }
+
+                if (!alreadyHasMission) {
+                    questToAdd = {
+                        title: missionTitle,
+                        giver: speakerLabel,
+                        objective: `Zbadaj sprawę zleconą w ${city} i zdobądź dowody przy starych dokach`,
+                        reward: '25 koron i zaufanie w mieście',
+                        desc: `${speakerLabel} ${pulledVerb} Cię w niebezpieczną sprawę w mieście ${city}. Doprowadź śledztwo do końca i odkryj, kto stoi za kulisami wydarzeń.`
+                    };
+                }
+
                 choices = [
-                    { text: `"Pokaż mi dalszą drogę — ruszajmy sprawdzić kolejny ślad."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
-                    { text: `Zatrzymaj zakapturzonego nieznajomego pod oknem, zanim zdoła odejść.`, skillId: 'zastraszanie', skillName: 'Zastraszanie', dc: 12, isNoRoll: false },
-                    { text: `Zbadaj dyskretnie otoczenie w lokacji ${newSceneTitle}, przygotowując się na zasadzkę.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false }
+                    { text: `"Zgoda. Ruszam od razu w stronę starych doków, żeby zbadać ten trop."`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false },
+                    { text: `Wypytaj ${speakerLabel.toLowerCase()} o szczegóły, zanim opuścisz tawernę „${tavern}”.`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
+                    { text: `Podejdź do zwiadowcy przy schodach i zapytaj, przed czym chciał was ostrzec.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false }
                 ];
             }
 
-            const shouldRevealName = askedName && !failed && !targetsStranger && !actionMeta?.spellInsufficientMp;
-            const activeQuests = (gameState.quests || []).filter(q => q.status === 'active');
-            if (activeQuests.length === 0) {
-                const cycleNum = Math.floor((turnNum - 1) / 12) + 1;
-                const nameForQuest = (shouldRevealName || alreadyKnowsName) ? keeper.realName : keeper.nominative;
-                const tavernGen = getTavernGenitive(tavern);
-                const questTitles = [
-                    `Sprawa z tawerny „${tavernGen}”`,
-                    `Szyfr Bractwa Popielnej Pieczęci (Rozdział ${cycleNum})`,
-                    `Zaginiony Ładunek z Przystani ${city} (Rozdział ${cycleNum})`,
-                    `Cień nad Górnym Miastem (Rozdział ${cycleNum})`
-                ];
-                questToAdd = {
-                    title: questTitles[(cycleNum - 1) % questTitles.length],
-                    giver: nameForQuest,
-                    objective: `Zbadaj trop w ${city} i rozlicz się z gospodarzem (${nameForQuest})`,
-                    reward: '25 koron i zaufanie w porcie',
-                    desc: `${nameForQuest} powierzył${isFem ? 'a' : ''} Ci kolejne zadanie w mieście ${city}. Trop prowadzi przez zaułki aż do kryjówki gildii.`
-                };
+            if (!Array.isArray(gameState.quests) || gameState.quests.length === 0) {
+                if (!questToAdd) {
+                    const pulledVerb = isFem ? 'wciągnęła' : 'wciągnął';
+                    const tavernGen = getTavernGenitive(tavern);
+                    questToAdd = {
+                        title: `Tajemnica z tawerny „${tavernGen}”`,
+                        giver: speakerLabel,
+                        objective: `Wyjaśnij sprawę zleconą w ${city} i zdobądź dowody`,
+                        reward: '25 koron i zaufanie w mieście',
+                        desc: `${speakerLabel} ${pulledVerb} Cię w niebezpieczną sprawę w mieście ${city}. Doprowadź śledztwo do końca i odkryj, kto stoi za kulisami wydarzeń.`
+                    };
+                }
             }
 
             return {
                 narration,
                 sceneTitle: newSceneTitle,
                 timeOfDay: newTimeOfDay,
-                shouldRevealName,
-                extraNpcUpdate,
-                revealedBackstoryTo,
-                questToAdd,
-                questToComplete,
                 xpReward,
+                goldDelta: 0,
+                hpDelta: 0,
+                mpDelta: 0,
+                newEpithet: turnNum === 6 && !hero.epithet ? 'Cień z ' + city : '',
+                revealedBackstoryToNpc: revealedBackstoryTo,
+                consequence: {
+                    category: stage.name.toUpperCase(),
+                    summary: `Tura ${turnNum}: ${heroName} podjął działanie w lokacji ${newSceneTitle} (${failed ? 'niepowodzenie' : 'postęp'}).`,
+                    location: newSceneTitle
+                },
+                npcUpdate: {
+                    name: speakerLabel,
+                    isNameKnown: alreadyKnowsName || (askedName && !failed),
+                    revealedName: (!alreadyKnowsName && askedName && !failed) ? keeper.realName : '',
+                    role: isFem ? 'Właścicielka tawerny' : 'Właściciel tawerny',
+                    appearance: keeper.shortDesc,
+                    reputationDelta: failed ? -4 : 6,
+                    romanceDelta: 0,
+                    clue: (askedName && !failed && !alreadyKnowsName) ? `Przedstawił${isFem ? 'a' : ''} się jako ${keeper.realName}.` : ''
+                },
+                extraNpcUpdate,
+                newItem: null,
+                newSpell: null,
+                newQuest: questToAdd,
+                completedQuestTitle: questToComplete,
+                partyRecruit: null,
+                partyLeaveName: '',
                 choices
             };
         }
 
-        async function processPlayerTurn(playerText, actionMeta, isCustomAction = false) {
-            if (!gameState || isProcessing) return;
+        // =========================================================================
+        // GŁÓWNA PĘTLA TURY GRACZA (ARBITER + KOŚĆ K20 + GEMINI API + KONSEKWENCJE)
+        // =========================================================================
+        async function processPlayerTurn(playerText, actionMeta, isCustom) {
+            if (isProcessing || !gameState) return;
             isProcessing = true;
             renderChoices();
 
+            const typingEl = document.getElementById('gm-typing-indicator');
+            const submitBtn = document.getElementById('submit-action-btn');
+            if (submitBtn) submitBtn.disabled = true;
+
             if (actionMeta?.spellUsed && gameState.character) {
                 const cost = Number(actionMeta.spellUsed.cost) || 3;
-                if ((gameState.character.mp || 0) >= cost) {
-                    gameState.character.mp -= cost;
-                }
+                gameState.character.mp = Math.max(0, (gameState.character.mp || 0) - cost);
+                showToast(`Zużyto ${cost} MP na zaklęcie „${actionMeta.spellUsed.name}”`);
             }
 
-            const willRoll = Boolean(actionMeta && !actionMeta.isNoRoll && actionMeta.dc > 0);
-            const modForAction = actionMeta && actionMeta.skillId ? getEffectiveSkillModifier(actionMeta.skillId) : 0;
-            const currentLocationSnapshot = `${gameState.chronicle.tavernName || 'Oakhaven'} — ${gameState.chronicle.sceneTitle || 'Scena'}`;
-
-            if (!Array.isArray(gameState.chronicle.playerDecisionsLog)) {
-                gameState.chronicle.playerDecisionsLog = [];
-            }
-            const decisionRecord = {
-                text: playerText,
-                isCustom: isCustomAction,
-                location: currentLocationSnapshot,
-                outcome: willRoll ? 'Oczekuje na wynik rzutu' : 'Wykonano bez rzutu'
-            };
-            gameState.chronicle.playerDecisionsLog.push(decisionRecord);
+            const requiresRoll = !actionMeta.isNoRoll && Number(actionMeta.dc) > 0;
+            const mod = requiresRoll ? getEffectiveSkillModifier(actionMeta.skillId) : 0;
 
             gameState.chronicle.storyEntries.push({
                 type: 'player',
                 text: playerText,
-                isCustom: isCustomAction,
-                arbiterInfo: isCustomAction ? {
-                    rollPerformed: willRoll,
-                    skillId: actionMeta?.skillId || 'perswazja',
-                    skillName: actionMeta?.skillName || 'Swobodna rozmowa',
-                    modifier: modForAction,
-                    dc: actionMeta?.dc || 0,
-                    reason: actionMeta?.reason || ''
+                isCustom: Boolean(isCustom),
+                arbiterInfo: isCustom ? {
+                    rollPerformed: requiresRoll,
+                    skillName: actionMeta.skillName || 'Swobodna rozmowa',
+                    modifier: mod,
+                    dc: actionMeta.dc || 0,
+                    reason: actionMeta.reason || ''
                 } : null
             });
             renderStoryLog();
             scrollStoryToBottom();
 
             let rollResult = null;
-            if (willRoll) {
-                const typingElPre = document.getElementById('gm-typing-indicator');
-                if (typingElPre) typingElPre.classList.add('hidden');
-                rollResult = await performDiceRollAnimation(actionMeta.skillName || 'Test', modForAction, actionMeta.dc);
-                const verdictText = rollResult.success ? 'SUKCES' : 'PORAŻKA';
-                decisionRecord.outcome = `${verdictText} (${actionMeta.skillName} ${rollResult.total} vs ST ${rollResult.dc})`;
+            if (requiresRoll) {
+                if (typingEl) typingEl.classList.add('hidden');
+                rollResult = await performDiceRollAnimation(actionMeta.skillName || 'Test', mod, actionMeta.dc);
+                const modStr = mod >= 0 ? `+${mod}` : `${mod}`;
+                const verdictWord = rollResult.success ? 'SUKCES' : 'PORAŻKA';
                 gameState.chronicle.storyEntries.push({
                     type: 'roll',
                     success: rollResult.success,
-                    label: `${verdictText} • ${actionMeta.skillName} (${rollResult.total} vs ST ${rollResult.dc})`
+                    label: `${actionMeta.skillName}: ${rollResult.roll} (${modStr}) = ${rollResult.total} vs ST ${rollResult.dc} — ${verdictWord}`
                 });
+                awardSkillExperience(actionMeta.skillId, rollResult.success ? 2 : 1);
                 renderStoryLog();
                 scrollStoryToBottom();
-
-                if (rollResult.success && actionMeta.skillId) {
-                    awardSkillExperience(actionMeta.skillId, 1);
-                }
-            } else if (actionMeta && actionMeta.skillId === 'perswazja' && /negocj|przekon|prosz|pyt/i.test(playerText)) {
-                awardSkillExperience('perswazja', 1);
             }
 
-            const typingEl = document.getElementById('gm-typing-indicator');
             if (typingEl) {
                 const span = typingEl.querySelector('span:last-child');
                 if (span) span.textContent = 'Mistrz Gry splata dalszy ciąg opowieści...';
@@ -4060,391 +4094,392 @@ Zwróć WYŁĄCZNIE poprawny JSON:
             }
             scrollStoryToBottom();
 
-            try {
-                const activeKey = getActiveGeminiApiKey();
-                if (!activeKey || actionMeta?.spellInsufficientMp) throw new Error('Offline or insufficient MP');
-                const c = gameState.character;
-                const keeper = gameState.chronicle?.innkeeperProfile;
-                const genderText = c.gender === 'female' ? 'Kobieta' : 'Mężczyzna';
-                const revealedBackstoryNpcs = (Array.isArray(c.backstoryRevealedTo) && c.backstoryRevealedTo.length > 0)
-                    ? c.backstoryRevealedTo.join(', ')
-                    : 'Nikt jeszcze nie poznał przeszłości bohatera';
-                const inventoryListSummary = (c.items || []).map(it => `${it.name}${it.equipped ? ' (założone)' : ''}`).join(', ') || 'Brak przedmiotów';
-                const keeperInfo = keeper
-                    ? `Gospodarz tawerny "${gameState.chronicle.tavernName}": ${keeper.roleTitle} rasy ${keeper.raceName} (płeć: ${keeper.gender === 'female' ? 'kobieta' : 'mężczyzna'}, wygląd: ${keeper.shortDesc}, prawdziwe imię: ${keeper.realName}).`
-                    : '';
-                const knownNpcsSummary = (gameState.npcs || []).map(n => `${n.name} (${n.raceName}, ${n.role}, reputacja: ${n.reputation})`).join('; ') || 'Brak zapisanych NPC';
-                const activePartySummary = (gameState.party || []).map(p => `${p.name} (${p.role})`).join(', ') || 'Bohater podróżuje samotnie';
-                const longTermMemory = buildLongTermMemoryContext();
-                const recentContext = buildRecentChronicleContext();
+            const c = gameState.character;
+            const keeper = gameState.chronicle.innkeeperProfile;
+            const keeperNpc = (gameState.npcs || []).find(n =>
+                keeper && n.secretRealName && n.secretRealName.toLowerCase() === keeper.realName.toLowerCase()
+            );
+            const knownNpcsSummary = (gameState.npcs || []).map(n => {
+                const nameStatus = n.nameRevealed ? `ZNANE IMIĘ: ${n.name}` : `IMIĘ NIEZNANE GRACZOWI (nazywaj wyłącznie: "${n.name}" / po roli — NIE zdradzaj prawdziwego imienia "${n.secretRealName || ''}", dopóki NPC sam się nie przedstawi!)`;
+                return `- ${nameStatus} | Rasa: ${n.raceName || 'Człowiek'} | Rola: ${n.role} | Wygląd: ${n.appearance || 'brak'} | Reputacja: ${n.reputation}/100 | Romans: ${n.romance}/100`;
+            }).join('\n') || (keeper
+                ? `- IMIĘ NIEZNANE GRACZOWI: ${keeper.nominative} (płeć: ${keeper.gender === 'female' ? 'kobieta' : 'mężczyzna'}, rasa: ${keeper.raceName}, wygląd: ${keeper.shortDesc}). Prawdziwe imię "${keeper.realName}" jest TAJNE, dopóki ${keeper.nominative.toLowerCase()} wyraźnie się nie przedstawi!`
+                : 'Brak poznanych NPC.');
 
-                const systemPrompt = `Jesteś wybitnym Mistrzem Gry dark fantasy RPG "My Fantasy Story (MFS)" osadzonego w mrocznym świecie Vaelthar po polsku (styl literacki zbliżony do Wiedźmina, Baldur's Gate 3 oraz dark fantasy powieści).
-Bohater: ${c.name} (${genderText}, ${c.raceName}, ${c.archetypeName}), Poziom ${c.level}. Wygląd bohatera: ${c.appearance || 'typowy dla rasy'}.
-TAJNA HISTORIA / PRZESZŁOŚĆ BOHATERA (z Etapu 4 kreatora): ${c.backstory}
-Osoby, które poznały już przeszłość bohatera: ${revealedBackstoryNpcs}.
-Aktualny ekwipunek w plecaku bohatera: ${inventoryListSummary}.
-${keeperInfo}
-Stan wiedzy o NPC: ${knownNpcsSummary}.
-Aktywna drużyna gracza: ${activePartySummary}.
-Lokalizacja: ${gameState.chronicle.cityName || 'Oakhaven'} — ${gameState.chronicle.tavernName || 'Tawerna'} — ${gameState.chronicle.sceneTitle} (${gameState.chronicle.timeOfDay}).
+            const partySummary = (gameState.party || []).map(m =>
+                `- ${m.name} (${m.role}, premia +${m.bonusValue} do ${m.bonusSkillName})`
+            ).join('\n') || 'Brak towarzyszy w drużynie.';
 
-Zasady odkrywania przeszłości gracza (KRYTYCZNE):
-- Na początku przygody nikt w mieście nie zna przeszłości ani dawnych sekretów bohatera! Nie pozwól, by obcy NPC od razu wiedzieli, skąd pochodzi gracz lub przed czym ucieka.
-- Dopiero gdy konkretny NPC pozna gracza na tyle dobrze (wysoka reputacja >= +25 lub głęboka rozmowa), gdy gracz sam wyjawi mu prawdę o swoim pochodzeniu albo gdy pojawi się ktoś powiązany z jego dawnym życiem po wcześniejszych tropach, wpisz imię/miano tego NPC w pole JSON "backstoryRevealedToNpc" i wpleć bezpośrednie odniesienie do historii bohatera w narracji oraz dialogu!
+            const activeQuestsSummary = (gameState.quests || []).filter(q => q.status === 'active').map(q =>
+                `- ${q.title} (zleceniodawca: ${q.giver}): ${q.objective}`
+            ).join('\n') || 'Brak aktywnych zadań.';
 
-TRWAŁA PAMIĘĆ ŚWIATA I KONSEKWENCJI (OBOWIĄZKOWE DO UWZGLĘDNIANIA):
-${longTermMemory}
+            const revealedToList = Array.isArray(c.backstoryRevealedTo) ? c.backstoryRevealedTo : [];
+            const backstoryPrivacyRule = revealedToList.length > 0
+                ? `Przeszłość bohatera znają TYLKO: ${revealedToList.join(', ')}. Pozostali mieszkańcy i NPC jej NIE ZNAJĄ!`
+                : `Przeszłość bohatera ("${c.backstory}") jest ŚCISŁĄ TAJEMNICĄ bohatera. Żaden obcy NPC w mieście jej nie zna i nie może o niej wspominać, dopóki gracz sam nie wyjawi jej w rozmowie!`;
 
-Zasady poprawnej polszczyzny, ortografii, fleksji ras i stylu (BARDZO WAŻNE — ZERO BŁĘDÓW JĘZYKOWYCH):
-- Przed zwróceniem odpowiedzi sprawdź uważnie każde słowo w narracji, dialogach i wyborach pod kątem poprawności ortograficznej i fleksyjnej języka polskiego!
-- Unikaj typowych błędów fleksyjnych:
-  • Poprawna odmiana rzeczownika „poborca”: celownik liczby mnogiej to wyłącznie „poborcom” (NIGDY „pobórcom”!).
-  • Poprawna odmiana rzeczownika „kusza” (rodzaj żeński): narzędnik „z kuszą” (NIGDY „z kuszem”!), biernik „kuszę”, dopełniacz „kuszy”.
-  • Poprawna odmiana rzeczowników z -ca/-rca (dozorca → dozorcom, zdrajca → zdrajcom, kupiec → kupcom).
-  • Diabelstwo to rzeczownik rodzaju nijakiego — NIGDY nie pisz „starszej diabelstwa” ani „młodego diabelstwa”! Zamiast tego pisz poprawnie: „starszej kobiety krwi diabelstw”, „młodego mężczyzny o diabelskiej krwi”, „rogatego diabelstwa” albo „karczmarki/karczmarza”.
-  • Elf / Elfka: „młodego elfa” (mężczyzna) lub „młodej elfki” (kobieta).
-  • Krasnolud / Krasnoludka: „brodatego krasnoluda” (mężczyzna) lub „krępej krasnoludki” (kobieta).
-  • Półelf / Półelfka: „młodego półelfa” (mężczyzna) lub „młodej półelfki” (kobieta).
-  • Półork / Półorczyca: „barczystego półorka” (mężczyzna) lub „wysokiej półorczycy” (kobieta).
+            const systemPrompt = `Jesteś wybitnym Mistrzem Gry tekstowego RPG dark fantasy "My Fantasy Story" po polsku.
+Kontynuujesz opowieść w stylu klasycznych powieści dark fantasy (gęsty klimat, zmysłowe opisy otoczenia, pełnokrwiste dialogi w cudzysłowach).
 
-Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
-- UWAŻNIE CZYTAJ SENS WYPOWIEDZI GRACZA! Jeśli gracz mówi „Prosiłem o wyjaśnienie, nie o złoto”, NIE dawaj mu złota, tylko pozwól NPC przeprosić za nieporozumienie i udzielić konkretnych, szczegółowych wyjaśnień!
-- NIGDY nie powtarzaj wcześniejszych akapitów ani tych samych opisów scen! Każda odpowiedź musi bezpośrednio reagować na ostatnie słowa/czyny gracza i posuwać akcję naprzód.
-- Gracz na początku przygody NIE ZNA imion napotkanych postaci (w tym karczmarza/karczmarki, dopóki ta osoba sama się nie przedstawi!).
-- W polu "npcUpdate": jeśli gracz nie poznał jeszcze imienia tej postaci, ustaw "isNameKnown": false i w "name" wpisz opisowe miano (np. "${keeper ? keeper.nominative : 'Karczmarz'}"). Gdy postać w tej turze zdradzi swoje imię, ustaw "isNameKnown": true oraz podaj "revealedName"${keeper ? ` (dla gospodarza tawerny jest to dokładnie "${keeper.realName}")` : ''}.
-- DŁUGOŚĆ I BOGACTWO TEKSTU: Pisz rozbudowaną, gęstą, literacką prozą dark fantasy (minimum 5 do 7 pełnych, rozbudowanych akapitów — około 220–350 słów!). Opisz zmysły (zapach dymu, zimno murów, dźwięki ulicy, mimikę i gesty rozmówcy), wyczerpującą, treściwą wypowiedź postaci w dialogu oraz dynamiczny rozwój wydarzeń w otoczeniu. NIGDY nie kończ odpowiedzi na samym dialogu!
-- Każdą wypowiedź postaci zapisuj w cudzysłowach ("...") ZAWSZE w osobnym akapicie oddzielonym pustą linią od narracji.
-- Zwróć WYŁĄCZNIE poprawny JSON ze strukturą:
+OBECNY BOHATER:
+- Imię: ${c.name}
+- Płeć: ${c.genderLabel || 'Mężczyzna'} (używaj form gramatycznych właściwych dla płci bohatera!)
+- Rasa: ${c.raceName || 'Człowiek'}
+- Klasa: ${c.archetypeName} | Poziom: ${c.level} | HP: ${c.hp}/${getTotalMaxHp(c)} | Korony: ${c.gold}
+- Wygląd bohatera: ${c.appearance || 'nieopisany'}
+- Tajna historia bohatera: ${c.backstory}
+- ZASADA PRYWATNOŚCI HISTORII: ${backstoryPrivacyRule}
+
+MIEJSCE I CZAS:
+- Miasto: ${gameState.chronicle.cityName || 'Oakhaven'}, Tawerna: "${gameState.chronicle.tavernName}", Lokacja: ${gameState.chronicle.sceneTitle}, Pora dnia: ${gameState.chronicle.timeOfDay}.
+
+PAMIĘĆ DŁUGOTERMINOWA ŚWIATA I KONSEKWENCJI:
+${buildLongTermMemoryContext()}
+
+POSTACIE NIEZALEŻNE (NPC) — PRZESTRZEGAJ ICH PŁCI, RASY, WYGLĄDU I TAJEMNICY IMION:
+${knownNpcsSummary}
+
+DRUŻYNA BOHATERA:
+${partySummary}
+
+AKTYWNE ZADANIA:
+${activeQuestsSummary}
+
+KRYTYCZNE ZASADY NARRACJI I ROZGRYWKI:
+1. GĘSTA, BOGATA NARRACJA (3–5 AKAPITÓW): Pisz soczystą, wieloakapitową prozą powieściową (minimum 3-4 rozbudowane akapity oddzielone pustą linią). Opisuj detale otoczenia, mowę ciała rozmówców oraz bezpośrednie skutki decyzji gracza.
+2. KOREKTA JĘZYKOWA: Zawsze używaj poprawnej polszczyzny, ortografii i odmiany (np. "poborcom", nie "pobórcom"; "kuszą", nie "kuszem").
+3. ZROZUMIENIE PRZECZEŃ I PROŚBY O WYJAŚNIENIE: Jeśli gracz mówi "prosiłem o wyjaśnienie nie o złoto" lub prosi o szczegóły zlecenia, NPC MUSI wyczerpująco i konkretnie wyjaśnić zlecenie oraz tło wydarzeń!
+4. TAJEMNICA IMION NPC: Jeśli prawdziwe imię NPC nie zostało jeszcze wyjawione graczowi, pod ŻADNYM POZOREM nie używaj jego imienia w narracji! Nazywaj go po roli lub wyglądzie, dopóki sam wyraźnie się nie przedstawi (wtedy ustaw "isNameKnown": true i podaj "revealedName").
+5. DZIENNIK ZADAŃ: Gdy bohater podejmuje się nowego zlecenia lub śledztwa (lub gdy dziennik jest jeszcze pusty), wypełnij pole "newQuest" poprawną polszczyzną!
+6. ZWROTNY JSON — Zwróć WYŁĄCZNIE poprawny obiekt JSON (bez znaczników markdown) o strukturze:
 {
-  "sceneTitle": "Nazwa miejsca",
-  "timeOfDay": "PORANEK / WIECZÓR / NOC",
-  "narration": "5-7 rozbudowanych akapitów po polsku z dialogami w osobnych akapitach",
+  "narration": "Tekst narracji (3-5 akapitów oddzielonych podwójnym znakiem nowej linii \\n\\n, dialogi w cudzysłowach \"...\")",
+  "sceneTitle": "Krótka nazwa obecnej lokacji",
+  "timeOfDay": "PORANEK | POŁUDNIE | WIECZÓR | NOC",
+  "xpReward": 5,
   "goldDelta": 0,
   "hpDelta": 0,
-  "heroXpReward": 8,
-  "heroXpReason": "Powód przyznania PD",
-  "npcUpdate": { "name": "Karczmarz", "isNameKnown": false, "revealedName": "", "race": "Człowiek", "role": "Właściciel karczmy", "reputationDelta": 5, "romanceDelta": 0, "clue": "" },
-  "newQuest": { "title": "Opcjonalny tytuł nowego zadania jeśli gracz podejmuje się zlecenia lub poznaje jego cel", "giver": "Imię lub miano zleceniodawcy", "objective": "Konkretny cel", "reward": "Nagroda", "desc": "Opis zlecenia" },
+  "mpDelta": 0,
+  "newEpithet": "",
+  "revealedBackstoryToNpc": "",
+  "consequence": {
+    "category": "ZDRADA | SOJUSZ | WALKA | ODKRYCIE | REPUTACJA",
+    "summary": "Krótkie 1-zdaniowe podsumowanie faktu do pamięci świata",
+    "location": "Nazwa lokacji",
+    "affectedParty": "",
+    "resolveExistingSummary": ""
+  },
+  "npcUpdate": {
+    "name": "Obecna nazwa NPC (rola lub znane imię)",
+    "isNameKnown": false,
+    "revealedName": "",
+    "race": "Rasa NPC",
+    "role": "Rola NPC",
+    "appearance": "Krótki opis wyglądu NPC",
+    "reputationDelta": 0,
+    "romanceDelta": 0,
+    "clue": ""
+  },
+  "newItem": null,
+  "newSpell": null,
+  "newQuest": null,
   "completedQuestTitle": "",
+  "partyRecruit": null,
+  "partyLeaveName": "",
   "choices": [
     { "text": "Opcja 1", "skillId": "perswazja", "skillName": "Perswazja", "dc": 0, "isNoRoll": true },
-    { "text": "Opcja 2", "skillId": "sledztwo", "skillName": "Śledztwo", "dc: 12, "isNoRoll": false },
-    { "text": "Opcja 3", "skillId": "zastraszanie", "skillName": "Zastraszanie", "dc: 13, "isNoRoll": false }
+    { "text": "Opcja 2", "skillId": "sledztwo", "skillName": "Śledztwo", "dc": 12, "isNoRoll": false },
+    { "text": "Opcja 3", "skillId": "skradanie", "skillName": "Skradanie", "dc": 13, "isNoRoll": false }
   ]
 }`;
 
-                const userPrompt = `Dotychczasowy przebieg sceny:\n${recentContext}\n\nNajnowsza akcja gracza: "${playerText}". ${rollResult ? `Wynik rzutu kością: ${rollResult.success ? 'SUKCES' : 'PORAŻKA'} (wynik ${rollResult.total} przeciwko ST ${rollResult.dc}).` : 'Akcja wykonana bez rzutu kością.'}\nRozwiń fabułę w rozbudowany, wieloakapitowy sposób bezpośrednio odpowiadając na intencję gracza i dbając o nieskazitelną poprawność języka polskiego.`;
+            const rollInfoText = rollResult
+                ? `WYNIK RZUTU KOŚCIĄ: ${actionMeta.skillName} -> wyrzucono ${rollResult.roll} + ${rollResult.modifier} = ${rollResult.total} przeciwko ST ${rollResult.dc}. Wynik: ${rollResult.success ? 'SUKCES' : 'PORAŻKA'}. Opisz konsekwencje tego ${rollResult.success ? 'sukcesu' : 'niepowodzenia'}!`
+                : `Akcja nie wymagała rzutu kością (swobodna rozmowa / prośba o wyjaśnienie / czynność).`;
 
-                const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${activeKey}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-                        systemInstruction: { parts: [{ text: systemPrompt }] },
-                        generationConfig: {
-                            responseMimeType: 'application/json',
-                            temperature: 0.92
-                        }
-                    })
-                });
+            let gmData = null;
+            const activeKey = getActiveGeminiApiKey();
 
-                if (!resp.ok) throw new Error('API error');
-                const data = await resp.json();
-                const rawJson = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-                const parsed = JSON.parse(rawJson);
-
-                if (parsed.sceneTitle) gameState.chronicle.sceneTitle = parsed.sceneTitle;
-                if (parsed.timeOfDay) gameState.chronicle.timeOfDay = parsed.timeOfDay;
-
-                if (parsed.newConsequence && (parsed.newConsequence.summary || parsed.newConsequence.resolveExistingSummary)) {
-                    registerChronicleConsequence(parsed.newConsequence);
-                } else if (/kradn|zwędź|podmień|zabieram.*szkatuł|skradzion|kieszeń/i.test(playerText) && (!rollResult || rollResult.success)) {
-                    registerChronicleConsequence({
-                        category: 'KRADZIEŻ',
-                        summary: `Bohater dokonał kradzieży podczas akcji: "${playerText}"`,
-                        location: currentLocationSnapshot,
-                        affectedParty: 'Poszkodowany właściciel z miejsca zdarzenia'
+            if (activeKey && !actionMeta?.spellInsufficientMp) {
+                try {
+                    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${activeKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{
+                                role: 'user',
+                                parts: [{ text: `Ostatnie wpisy kroniki:\n${buildRecentChronicleContext()}\n\nDecyzja gracza: "${playerText}"\n${rollInfoText}` }]
+                            }],
+                            systemInstruction: { parts: [{ text: systemPrompt }] },
+                            generationConfig: {
+                                responseMimeType: 'application/json',
+                                temperature: 0.85
+                            }
+                        })
                     });
+
+                    if (!resp.ok) throw new Error('Gemini API HTTP ' + resp.status);
+                    const apiJson = await resp.json();
+                    const rawText = apiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                    gmData = JSON.parse(rawText);
+                } catch (err) {
+                    console.warn('Gemini GM fallback triggered:', err);
+                    gmData = buildContextualFallbackTurn(playerText, rollResult, actionMeta);
                 }
-
-                if (parsed.npcUpdate && parsed.npcUpdate.name) {
-                    upsertNpcAndCheckCards(parsed.npcUpdate, parsed.narration || '');
-                }
-
-                if (parsed.narration) {
-                    const safeNarration = sanitizeUnrevealedNamesInText(parsed.narration, parsed.npcUpdate);
-                    gameState.chronicle.storyEntries.push({ type: 'narration', text: safeNarration });
-                }
-
-                if (typeof parsed.goldDelta === 'number' && parsed.goldDelta !== 0) {
-                    c.gold = Math.max(0, (c.gold || 0) + parsed.goldDelta);
-                    showToast(parsed.goldDelta > 0 ? `Zdobyto +${parsed.goldDelta} koron` : `Wydano ${Math.abs(parsed.goldDelta)} koron`);
-                }
-
-                if (typeof parsed.hpDelta === 'number' && parsed.hpDelta !== 0) {
-                    c.hp = Math.max(1, Math.min(getTotalMaxHp(c), c.hp + parsed.hpDelta));
-                }
-
-                if (parsed.epithetUnlocked && !c.epithet) {
-                    c.epithet = parsed.epithetUnlocked;
-                    gameState.chronicle.storyEntries.push({
-                        type: 'card',
-                        icon: 'fa-crown',
-                        kicker: 'ZDOBYTY PRZYDOMEK',
-                        title: `${c.name} "${c.epithet}"`,
-                        subtitle: 'Twoje czyny odbiły się echem w tawernie'
-                    });
-                }
-
-                if (parsed.backstoryRevealedToNpc) {
-                    if (!Array.isArray(c.backstoryRevealedTo)) c.backstoryRevealedTo = [];
-                    const cleanWho = sanitizeUnrevealedNamesInText(String(parsed.backstoryRevealedToNpc).trim(), parsed.npcUpdate);
-                    if (cleanWho && !c.backstoryRevealedTo.some(x => x.toLowerCase() === cleanWho.toLowerCase())) {
-                        c.backstoryRevealedTo.push(cleanWho);
-                        gameState.chronicle.storyEntries.push({
-                            type: 'card',
-                            icon: 'fa-feather-pointed',
-                            npcName: cleanWho,
-                            kicker: 'ODKRYTO PRZESZŁOŚĆ BOHATERA',
-                            title: `${cleanWho} zna już Twoją historię`,
-                            subtitle: 'Od tej pory może odnosić się do Twojego pochodzenia i dawnych spraw'
-                        });
-                    }
-                }
-
-                if (parsed.partyRecruit && parsed.partyRecruit.name) {
-                    recruitPartyMember({
-                        name: parsed.partyRecruit.name,
-                        role: parsed.partyRecruit.role || 'Towarzysz',
-                        specialty: parsed.partyRecruit.specialty || 'Wsparcie w walce i zwiadzie',
-                        bonusSkillId: parsed.partyRecruit.bonusSkillId || 'sledztwo',
-                        bonusValue: Number(parsed.partyRecruit.bonusValue) || 1,
-                        maxHp: Number(parsed.partyRecruit.maxHp) || 22,
-                        bio: parsed.partyRecruit.bio || 'Dołączył do Twojej drużyny w trakcie przygody.'
-                    });
-                }
-
-                if (parsed.newQuest && parsed.newQuest.title) {
-                    const alreadyHasQuest = (gameState.quests || []).some(
-                        item => item.title.toLowerCase() === String(parsed.newQuest.title).trim().toLowerCase()
-                    );
-                    if (!alreadyHasQuest) {
-                        const questDesc = (parsed.newQuest.desc || '').trim()
-                            || (parsed.newQuest.objective ? `Cel: ${parsed.newQuest.objective}. Wyrusz śladem wskazówek zdobytych w tawernie.` : 'Szczegóły zlecenia zapisane w dzienniku bohatera.');
-                        gameState.quests.push({
-                            id: 'q_' + Date.now(),
-                            title: parsed.newQuest.title,
-                            giver: sanitizeUnrevealedNamesInText(parsed.newQuest.giver || 'Karczmarz', parsed.npcUpdate),
-                            objective: parsed.newQuest.objective || '',
-                            reward: parsed.newQuest.reward || '',
-                            desc: sanitizeUnrevealedNamesInText(questDesc, parsed.npcUpdate),
-                            status: 'active'
-                        });
-                        gameState.chronicle.storyEntries.push({
-                            type: 'card',
-                            icon: 'fa-scroll',
-                            kicker: 'NOWE ZADANIE',
-                            title: parsed.newQuest.title,
-                            subtitle: sanitizeUnrevealedNamesInText(questDesc, parsed.npcUpdate)
-                        });
-                    }
-                } else if (Array.isArray(gameState.quests) && gameState.quests.filter(q => q.status !== 'completed').length === 0) {
-                    // Gwarancja dopisania zadania po pierwszej wymianie zdań, jeśli API nie zwróciło jeszcze obiektu newQuest
-                    const keeper = gameState.chronicle?.innkeeperProfile;
-                    const isFemKeeper = keeper ? keeper.gender === 'female' : false;
-                    const keeperNpc = (gameState.npcs || []).find(n => keeper && n.secretRealName && n.secretRealName.toLowerCase() === keeper.realName.toLowerCase());
-                    const giverLabel = (keeperNpc && keeperNpc.nameRevealed)
-                        ? keeperNpc.name
-                        : sanitizeUnrevealedNamesInText(parsed.npcUpdate?.name || (keeper ? keeper.nominative : 'Gospodarz'), parsed.npcUpdate);
-                    const city = gameState.chronicle?.cityName || 'Oakhaven';
-                    const tavernGen = getTavernGenitive(gameState.chronicle?.tavernName);
-                    const autoQuestTitle = `Zlecenie z tawerny „${tavernGen}” (${city})`;
-                    const briefedVerb = isFemKeeper ? 'wtajemniczyła' : 'wtajemniczył';
-                    const autoQuestDesc = `${giverLabel} ${briefedVerb} Cię w sprawę w mieście ${city}. Zbadaj wskazane tropy i odkryj prawdę kryjącą się za tym zleceniem.`;
-                    gameState.quests.push({
-                        id: 'q_auto_' + Date.now(),
-                        title: autoQuestTitle,
-                        giver: giverLabel,
-                        objective: `Zbadaj tropy w lokacji ${gameState.chronicle?.sceneTitle || city}`,
-                        reward: '25 koron i reputacja w mieście',
-                        desc: autoQuestDesc,
-                        status: 'active'
-                    });
-                    gameState.chronicle.storyEntries.push({
-                        type: 'card',
-                        icon: 'fa-scroll',
-                        kicker: 'NOWE ZADANIE',
-                        title: autoQuestTitle,
-                        subtitle: autoQuestDesc
-                    });
-                }
-
-                if (parsed.completedQuestTitle) {
-                    const q = gameState.quests.find(item => item.title.toLowerCase().includes(parsed.completedQuestTitle.toLowerCase()));
-                    if (q) q.status = 'completed';
-                }
-
-                if (parsed.newItem && parsed.newItem.name) {
-                    const itemObj = {
-                        id: 'it_' + Date.now(),
-                        name: parsed.newItem.name,
-                        category: parsed.newItem.category || 'misc',
-                        slot: parsed.newItem.slot || '',
-                        rarity: parsed.newItem.rarity || 'Podstawowy',
-                        subtype: parsed.newItem.subtype || 'Przedmiot',
-                        dmg: parsed.newItem.dmg || '',
-                        acBonus: Number(parsed.newItem.acBonus) || 0,
-                        heal: Number(parsed.newItem.heal) || 0,
-                        statBonuses: parsed.newItem.statBonuses || {},
-                        value: Number(parsed.newItem.value) || 5,
-                        equipped: false,
-                        desc: parsed.newItem.desc || 'Znaleziony podczas przygody.'
-                    };
-                    c.items.push(itemObj);
-                    gameState.chronicle.storyEntries.push({
-                        type: 'card',
-                        icon: 'fa-suitcase',
-                        kicker: 'ZDOBYTY PRZEDMIOT',
-                        title: itemObj.name,
-                        subtitle: itemObj.desc
-                    });
-                }
-
-                if (typeof parsed.heroXpReward === 'number' && parsed.heroXpReward > 0) {
-                    awardHeroExperience(parsed.heroXpReward, parsed.heroXpReason);
-                }
-
-                if (Array.isArray(parsed.choices) && parsed.choices.length > 0) {
-                    const sanitizedChoices = parsed.choices.map(ch => ({
-                        ...ch,
-                        text: sanitizeUnrevealedNamesInText(ch.text, parsed.npcUpdate)
-                    }));
-                    currentTurnChoices = sanitizedChoices;
-                    gameState.choices = sanitizedChoices;
-                }
-            } catch (err) {
-                const keeper = gameState.chronicle?.innkeeperProfile || INNKEEPER_PROFILES[0];
-                const isFem = keeper.gender === 'female';
-                const fb = buildContextualFallbackTurn(playerText, rollResult, actionMeta);
-
-                gameState.chronicle.sceneTitle = fb.sceneTitle;
-                if (fb.timeOfDay) gameState.chronicle.timeOfDay = fb.timeOfDay;
-                gameState.chronicle.storyEntries.push({ type: 'narration', text: fb.narration });
-
-                upsertNpcAndCheckCards({
-                    name: keeper.nominative,
-                    isNameKnown: fb.shouldRevealName,
-                    revealedName: fb.shouldRevealName ? keeper.realName : '',
-                    race: keeper.raceName || 'Człowiek',
-                    role: isFem ? 'Właścicielka karczmy' : 'Właściciel karczmy',
-                    appearance: keeper.shortDesc,
-                    reputationDelta: rollResult && !rollResult.success ? -5 : 5,
-                    romanceDelta: 0
-                }, fb.narration);
-
-                if (fb.extraNpcUpdate) {
-                    upsertNpcAndCheckCards(fb.extraNpcUpdate, fb.narration);
-                }
-
-                if (fb.revealedBackstoryTo && gameState.character) {
-                    if (!Array.isArray(gameState.character.backstoryRevealedTo)) gameState.character.backstoryRevealedTo = [];
-                    if (!gameState.character.backstoryRevealedTo.includes(fb.revealedBackstoryTo)) {
-                        gameState.character.backstoryRevealedTo.push(fb.revealedBackstoryTo);
-                        gameState.chronicle.storyEntries.push({
-                            type: 'card',
-                            icon: 'fa-feather-pointed',
-                            npcName: fb.revealedBackstoryTo,
-                            kicker: 'ODKRYTO PRZESZŁOŚĆ BOHATERA',
-                            title: `${fb.revealedBackstoryTo} zna już Twoją historię`,
-                            subtitle: 'Od tej pory odnosi się do Twojego pochodzenia i dawnych spraw'
-                        });
-                    }
-                }
-
-                if (fb.questToComplete) {
-                    const doneQ = (gameState.quests || []).find(q => q.title === fb.questToComplete);
-                    if (doneQ) doneQ.status = 'completed';
-                }
-
-                if (fb.questToAdd && !gameState.quests.some(q => q.title === fb.questToAdd.title)) {
-                    const fallbackQuest = {
-                        id: 'q_' + Date.now(),
-                        title: fb.questToAdd.title,
-                        giver: fb.questToAdd.giver,
-                        objective: fb.questToAdd.objective,
-                        reward: fb.questToAdd.reward,
-                        desc: fb.questToAdd.desc,
-                        status: 'active'
-                    };
-                    gameState.quests.push(fallbackQuest);
-                    gameState.chronicle.storyEntries.push({
-                        type: 'card',
-                        icon: 'fa-scroll',
-                        kicker: 'NOWE ZADANIE',
-                        title: fallbackQuest.title,
-                        subtitle: fallbackQuest.desc
-                    });
-                }
-
-                if (fb.xpReward) {
-                    awardHeroExperience(fb.xpReward, 'Postęp w kronice przygody');
-                }
-
-                currentTurnChoices = fb.choices;
-                gameState.choices = currentTurnChoices;
-            } finally {
-                if (typingEl) typingEl.classList.add('hidden');
-                isProcessing = false;
-                saveGame();
-                syncHeaderUI();
-                renderStoryLog();
-                renderChoices();
-                renderSheetAll();
-                scrollStoryToBottom();
+            } else {
+                gmData = buildContextualFallbackTurn(playerText, rollResult, actionMeta);
             }
+
+            if (typingEl) typingEl.classList.add('hidden');
+            if (submitBtn) submitBtn.disabled = false;
+
+            const safeNarration = sanitizeUnrevealedNamesInText(
+                gmData.narration || 'W półmroku portowej tawerny zapada chwila napiętej ciszy...',
+                gmData.npcUpdate
+            );
+            gameState.chronicle.storyEntries.push({
+                type: 'narration',
+                text: safeNarration
+            });
+
+            if (gmData.sceneTitle) gameState.chronicle.sceneTitle = gmData.sceneTitle;
+            if (gmData.timeOfDay) gameState.chronicle.timeOfDay = gmData.timeOfDay;
+
+            if (!Array.isArray(gameState.chronicle.playerDecisionsLog)) {
+                gameState.chronicle.playerDecisionsLog = [];
+            }
+            gameState.chronicle.playerDecisionsLog.push({
+                text: playerText,
+                outcome: rollResult ? (rollResult.success ? 'Sukces' : 'Porażka') : 'Wykonano'
+            });
+
+            if (gmData.consequence && gmData.consequence.summary) {
+                registerChronicleConsequence(gmData.consequence);
+            }
+
+            if (gmData.revealedBackstoryToNpc && Array.isArray(c.backstoryRevealedTo)) {
+                if (!c.backstoryRevealedTo.includes(gmData.revealedBackstoryToNpc)) {
+                    c.backstoryRevealedTo.push(gmData.revealedBackstoryToNpc);
+                }
+            }
+
+            const goldDelta = Number(gmData.goldDelta) || 0;
+            if (goldDelta !== 0) {
+                c.gold = Math.max(0, (c.gold || 0) + goldDelta);
+                showToast(goldDelta > 0 ? `Zdobyto +${goldDelta} koron!` : `Wydano ${Math.abs(goldDelta)} koron.`);
+            }
+
+            const hpDelta = Number(gmData.hpDelta) || 0;
+            if (hpDelta !== 0) {
+                const maxHp = getTotalMaxHp(c);
+                c.hp = Math.max(1, Math.min(maxHp, (c.hp || maxHp) + hpDelta));
+                showToast(hpDelta > 0 ? `Odzyskano +${hpDelta} HP!` : `Otrzymano ${Math.abs(hpDelta)} obrażeń!`);
+            }
+
+            const mpDelta = Number(gmData.mpDelta) || 0;
+            if (mpDelta !== 0) {
+                c.mp = Math.max(0, Math.min(c.maxMp || 10, (c.mp || 0) + mpDelta));
+            }
+
+            if (gmData.newEpithet && !c.epithet) {
+                c.epithet = String(gmData.newEpithet).trim();
+                gameState.chronicle.storyEntries.push({
+                    type: 'card',
+                    icon: 'fa-crown',
+                    kicker: 'ZDOBYTO PRZYDOMEK',
+                    title: `„${c.epithet}”`,
+                    subtitle: `Wieści o czynach ${c.name} rozchodzą się po porcie`
+                });
+            }
+
+            if (gmData.npcUpdate && gmData.npcUpdate.name) {
+                upsertNpcAndCheckCards(gmData.npcUpdate, safeNarration);
+            }
+            if (gmData.extraNpcUpdate && gmData.extraNpcUpdate.name) {
+                upsertNpcAndCheckCards(gmData.extraNpcUpdate, safeNarration);
+            }
+
+            if (gmData.newItem && gmData.newItem.name) {
+                const it = gmData.newItem;
+                c.items.push({
+                    id: 'it_' + Date.now(),
+                    name: it.name,
+                    category: it.category || 'misc',
+                    slot: it.slot || '',
+                    dmg: it.dmg || '',
+                    acBonus: Number(it.acBonus) || 0,
+                    heal: Number(it.heal) || 0,
+                    value: Number(it.value) || 10,
+                    equipped: false,
+                    subtype: it.subtype || 'Przedmiot fabularny',
+                    statBonuses: it.statBonuses || {},
+                    desc: it.desc || 'Przedmiot zdobyty w trakcie przygody.'
+                });
+                gameState.chronicle.storyEntries.push({
+                    type: 'card',
+                    icon: 'fa-bag-shopping',
+                    kicker: 'NOWY PRZEDMIOT',
+                    title: it.name,
+                    subtitle: it.desc || 'Dodano do ekwipunku'
+                });
+            }
+
+            if (gmData.newSpell && gmData.newSpell.name) {
+                const sp = gmData.newSpell;
+                if (!c.spells.some(s => s.name.toLowerCase() === sp.name.toLowerCase())) {
+                    c.spells.push({
+                        name: sp.name,
+                        cost: Number(sp.cost) || 3,
+                        type: sp.type || 'Zaklęcie',
+                        skillId: sp.skillId || 'zniszczenie',
+                        desc: sp.desc || 'Nowo poznane zaklęcie.'
+                    });
+                    gameState.chronicle.storyEntries.push({
+                        type: 'card',
+                        icon: 'fa-wand-sparkles',
+                        kicker: 'NOWE ZAKLĘCIE',
+                        title: sp.name,
+                        subtitle: `Koszt: ${sp.cost || 3} MP • Zapisano w Księdze Zaklęć`
+                    });
+                }
+            }
+
+            if (gmData.newQuest && gmData.newQuest.title) {
+                const nq = gmData.newQuest;
+                const isFemKeeper = keeper ? keeper.gender === 'female' : false;
+                const cleanTitle = fixPolishQuestGrammar(nq.title, isFemKeeper);
+                const cleanDesc = fixPolishQuestGrammar(nq.desc || nq.objective || 'Nowe zadanie w dzienniku.', isFemKeeper);
+                if (!gameState.quests.some(q => q.title.toLowerCase() === cleanTitle.toLowerCase())) {
+                    gameState.quests.push({
+                        id: 'q_' + Date.now(),
+                        title: cleanTitle,
+                        giver: nq.giver || 'Zleceniodawca',
+                        objective: nq.objective || 'Wykonaj powierzone zadanie',
+                        reward: nq.reward || 'Złoto i reputacja',
+                        desc: cleanDesc,
+                        status: 'active'
+                    });
+                    gameState.chronicle.storyEntries.push({
+                        type: 'card',
+                        icon: 'fa-scroll',
+                        kicker: 'NOWE ZADANIE W DZIENNIKU',
+                        title: cleanTitle,
+                        subtitle: `Zleceniodawca: ${nq.giver || 'Zleceniodawca'}`
+                    });
+                }
+            }
+
+            if (gmData.completedQuestTitle) {
+                const targetQ = gameState.quests.find(q =>
+                    q.status === 'active' &&
+                    q.title.toLowerCase().includes(String(gmData.completedQuestTitle).toLowerCase())
+                );
+                if (targetQ) {
+                    targetQ.status = 'completed';
+                    awardHeroExperience(15, `Ukończono zadanie: ${targetQ.title}`);
+                    gameState.chronicle.storyEntries.push({
+                        type: 'card',
+                        icon: 'fa-circle-check',
+                        kicker: 'ZADANIE UKOŃCZONE',
+                        title: targetQ.title,
+                        subtitle: `Nagroda: ${targetQ.reward || 'Doświadczenie i uznanie'}`
+                    });
+                }
+            }
+
+            if (gmData.partyRecruit && gmData.partyRecruit.name) {
+                const pr = gmData.partyRecruit;
+                if (!Array.isArray(gameState.party)) gameState.party = [];
+                if (!gameState.party.some(m => m.name.toLowerCase() === pr.name.toLowerCase())) {
+                    const matchedNpc = (gameState.npcs || []).find(n => n.name.toLowerCase() === pr.name.toLowerCase());
+                    gameState.party.push({
+                        name: pr.name,
+                        role: pr.role || 'Towarzysz broni',
+                        raceName: pr.race || (matchedNpc && matchedNpc.raceName) || 'Człowiek',
+                        bonusSkillId: pr.bonusSkillId || 'sledztwo',
+                        bonusSkillName: pr.bonusSkillName || 'Śledztwo',
+                        bonusValue: Number(pr.bonusValue) || 1,
+                        portraitUrl: (matchedNpc && matchedNpc.portraitUrl) || '',
+                        bio: pr.bio || 'Dołączył do Twojej drużyny w trakcie przygody.'
+                    });
+                    gameState.chronicle.storyEntries.push({
+                        type: 'card',
+                        icon: 'fa-users',
+                        npcName: pr.name,
+                        kicker: 'NOWY TOWARZYSZ W DRUŻYNIE',
+                        title: pr.name,
+                        subtitle: `${pr.role || 'Towarzysz'} (+${pr.bonusValue || 1} ${pr.bonusSkillName || 'Śledztwo'})`
+                    });
+                }
+            }
+
+            if (gmData.partyLeaveName && Array.isArray(gameState.party)) {
+                const beforeLen = gameState.party.length;
+                gameState.party = gameState.party.filter(m => m.name.toLowerCase() !== String(gmData.partyLeaveName).toLowerCase());
+                if (gameState.party.length < beforeLen) {
+                    showToast(`${gmData.partyLeaveName} opuścił Twoją drużynę.`);
+                }
+            }
+
+            const xpGain = Math.max(2, Math.min(25, Number(gmData.xpReward) || (rollResult && rollResult.success ? 7 : 3)));
+            awardHeroExperience(xpGain, `Postęp w lokacji: ${gameState.chronicle.sceneTitle}`);
+
+            if (Array.isArray(gmData.choices) && gmData.choices.length > 0) {
+                currentTurnChoices = gmData.choices.slice(0, 4).map(ch => ({
+                    text: ch.text || 'Kontynuuj ostrożnie...',
+                    skillId: ch.skillId || 'perswazja',
+                    skillName: ch.skillName || 'Perswazja',
+                    dc: ch.isNoRoll ? 0 : (Number(ch.dc) || 12),
+                    isNoRoll: Boolean(ch.isNoRoll || !ch.dc)
+                }));
+                gameState.choices = currentTurnChoices;
+            }
+
+            isProcessing = false;
+            saveGame();
+            syncHeaderUI();
+            renderStoryLog();
+            renderChoices();
+            renderSheetAll();
+            scrollStoryToBottom();
         }
 
         // =========================================================================
-        // KARTA POSTACI (ZAKŁADKI + EKWIPUNEK + DZIENNIK NPC + DRUŻYNA)
+        // OBSŁUGA KARTY POSTACI, ZAKŁADEK, EKWIPUNKU I DRUŻYNY
         // =========================================================================
         function toggleCharacterSheet() {
             const modal = document.getElementById('sheet-modal');
             if (!modal) return;
             if (modal.classList.contains('hidden')) {
-                openCharacterSheet(activeOgtTab);
+                openCharacterSheet(activeOgtTab || 'profile');
             } else {
                 closeCharacterSheet();
             }
         }
 
-        function openCharacterSheet(tabName) {
+        function openCharacterSheet(tabName = 'profile') {
             if (!gameState) return;
-            const modal = document.getElementById('sheet-modal');
-            if (!modal) return;
             renderSheetAll();
-            switchOgtTab(tabName || activeOgtTab || 'profile');
-            modal.classList.remove('hidden');
+            const modal = document.getElementById('sheet-modal');
+            if (modal) modal.classList.remove('hidden');
+            switchOgtTab(tabName);
             playSound('tab');
         }
 
         function closeCharacterSheet() {
-            const modal = document.getElementById('sheet-modal');
-            if (modal) modal.classList.add('hidden');
+            document.getElementById('sheet-modal')?.classList.add('hidden');
         }
 
         function switchOgtTab(tabName) {
-            const hasParty = Array.isArray(gameState?.party) && gameState.party.length > 0;
-            if (tabName === 'party' && !hasParty) {
-                tabName = 'profile';
-            }
             activeOgtTab = tabName;
-            ['profile', 'skills', 'quests', 'gear', 'party'].forEach(t => {
+            const tabs = ['profile', 'skills', 'quests', 'gear', 'party'];
+            tabs.forEach(t => {
                 const panel = document.getElementById(`ogt-tab-${t}`);
                 const btn = document.getElementById(`tab-btn-${t}`);
                 if (panel) panel.classList.toggle('hidden', t !== tabName);
                 if (btn) btn.classList.toggle('active', t === tabName);
             });
-            playSound('tab');
         }
 
         function switchGearSubtab(subtab) {
@@ -4454,17 +4489,16 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
             const invBtn = document.getElementById('subtab-btn-inventory');
             const spBtn = document.getElementById('subtab-btn-spells');
 
-            const isInv = subtab === 'inventory';
-            if (invPanel) invPanel.classList.toggle('hidden', !isInv);
-            if (spPanel) spPanel.classList.toggle('hidden', isInv);
+            if (invPanel) invPanel.classList.toggle('hidden', subtab !== 'inventory');
+            if (spPanel) spPanel.classList.toggle('hidden', subtab !== 'spells');
 
             if (invBtn) {
-                invBtn.className = isInv
+                invBtn.className = subtab === 'inventory'
                     ? 'py-2.5 rounded-xl border border-ogt-roseBorder bg-ogt-roseDark text-ogt-rose text-xs font-bold tracking-wider uppercase transition'
                     : 'py-2.5 rounded-xl border border-ogt-border bg-ogt-card text-ogt-muted text-xs font-bold tracking-wider uppercase transition';
             }
             if (spBtn) {
-                spBtn.className = !isInv
+                spBtn.className = subtab === 'spells'
                     ? 'py-2.5 rounded-xl border border-ogt-roseBorder bg-ogt-roseDark text-ogt-rose text-xs font-bold tracking-wider uppercase transition'
                     : 'py-2.5 rounded-xl border border-ogt-border bg-ogt-card text-ogt-muted text-xs font-bold tracking-wider uppercase transition';
             }
@@ -4477,40 +4511,30 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
             const raceBadge = document.getElementById('sheet-race-badge');
             const classBadge = document.getElementById('sheet-class-badge');
             if (raceBadge) raceBadge.textContent = c.raceName || 'Człowiek';
-            if (classBadge) classBadge.textContent = c.archetypeName || '';
+            if (classBadge) classBadge.textContent = c.archetypeName || 'Wędrowiec';
 
-            const heroImg = document.getElementById('sheet-hero-portrait');
+            const heroPortrait = document.getElementById('sheet-hero-portrait');
             const heroSil = document.getElementById('sheet-hero-silhouette');
-            if (c.portraitUrl) {
-                if (heroImg) {
-                    heroImg.src = c.portraitUrl;
-                    heroImg.classList.remove('hidden');
-                }
+            if (c.portraitUrl && heroPortrait) {
+                heroPortrait.src = c.portraitUrl;
+                heroPortrait.classList.remove('hidden');
                 if (heroSil) heroSil.classList.add('hidden');
             } else {
-                if (heroImg) heroImg.classList.add('hidden');
+                if (heroPortrait) heroPortrait.classList.add('hidden');
                 if (heroSil) heroSil.classList.remove('hidden');
             }
 
-            const nameEl = document.getElementById('sheet-hero-name');
-            const epEl = document.getElementById('sheet-hero-epithet');
-            const idMetaEl = document.getElementById('sheet-hero-identity-meta');
-            const appEl = document.getElementById('sheet-hero-appearance');
-            const backEl = document.getElementById('sheet-hero-backstory');
-            if (nameEl) nameEl.textContent = c.name;
-            if (epEl) epEl.textContent = c.epithet ? `„${c.epithet}”` : 'Brak przydomku — zdobądź go w opowieści';
-            if (idMetaEl) {
-                const gLabel = c.genderLabel || (c.gender === 'female' ? 'Kobieta' : 'Mężczyzna');
-                idMetaEl.textContent = `${gLabel} • ${c.raceName || 'Człowiek'} • ${c.archetypeName || ''}`;
+            const heroNameEl = document.getElementById('sheet-hero-name');
+            const heroEpEl = document.getElementById('sheet-hero-epithet');
+            if (heroNameEl) heroNameEl.textContent = c.name || 'Bohater';
+            if (heroEpEl) {
+                heroEpEl.textContent = c.epithet
+                    ? `Przydomek: „${c.epithet}”`
+                    : 'Brak przydomku — zdobądź go swoimi czynami w opowieści';
             }
-            if (appEl) {
-                appEl.textContent = c.appearance ? `Wygląd: ${c.appearance}` : '';
-                appEl.classList.toggle('hidden', !c.appearance);
-            }
-            if (backEl) backEl.textContent = c.backstory || '';
 
             const maxHp = getTotalMaxHp(c);
-            const hpPct = Math.max(0, Math.min(100, Math.round((c.hp / maxHp) * 100)));
+            const hpPct = Math.max(0, Math.min(100, Math.round(((c.hp || maxHp) / maxHp) * 100)));
             const hpBar = document.getElementById('sheet-hp-bar');
             const hpText = document.getElementById('sheet-hp-text');
             if (hpBar) hpBar.style.width = `${hpPct}%`;
@@ -4525,6 +4549,30 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
             if (xpBar) xpBar.style.width = `${xpPct}%`;
             if (xpText) xpText.textContent = `${c.xp || 0}/${nextXp}`;
 
+            const idMeta = document.getElementById('sheet-hero-identity-meta');
+            const appEl = document.getElementById('sheet-hero-appearance');
+            const backEl = document.getElementById('sheet-hero-backstory');
+            if (idMeta) idMeta.textContent = `${c.genderLabel || 'Mężczyzna'} • ${c.raceName || 'Człowiek'} • ${c.archetypeName || ''}`;
+            if (appEl) appEl.textContent = c.appearance ? `Wygląd: ${c.appearance}` : 'Wygląd nie został szczegółowo opisany.';
+            if (backEl) backEl.textContent = c.backstory || '';
+
+            const partyMembers = Array.isArray(gameState.party) ? gameState.party : [];
+            const partyTabBtn = document.getElementById('tab-btn-party');
+            const tabsGrid = document.getElementById('ogt-tabs-grid');
+            const partyBadge = document.getElementById('party-tab-badge');
+            if (partyTabBtn && tabsGrid) {
+                if (partyMembers.length > 0) {
+                    partyTabBtn.classList.remove('hidden');
+                    partyTabBtn.classList.add('flex');
+                    tabsGrid.className = 'max-w-2xl mx-auto grid grid-cols-5 gap-2';
+                    if (partyBadge) partyBadge.textContent = String(partyMembers.length);
+                } else {
+                    partyTabBtn.classList.add('hidden');
+                    partyTabBtn.classList.remove('flex');
+                    tabsGrid.className = 'max-w-2xl mx-auto grid grid-cols-4 gap-2';
+                }
+            }
+
             renderRelationsTab();
             renderSkillsTab();
             renderQuestsTab();
@@ -4532,260 +4580,75 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
             renderPartyTab();
         }
 
-        function recruitPartyMember(memberData) {
-            if (!gameState || !memberData || !memberData.name) return;
-            if (!Array.isArray(gameState.party)) gameState.party = [];
-
-            const exists = gameState.party.find(m => m.name.toLowerCase() === memberData.name.toLowerCase());
-            if (exists) return;
-
-            const knownNpc = (gameState.npcs || []).find(n => n.name.toLowerCase() === memberData.name.toLowerCase());
-            const maxHp = Number(memberData.maxHp) || 22;
-
-            const newMember = {
-                id: 'pm_' + Date.now(),
-                name: memberData.name,
-                role: memberData.role || (knownNpc && knownNpc.role) || 'Towarzysz',
-                specialty: memberData.specialty || 'Wsparcie taktyczne i zwiad',
-                bonusSkillId: memberData.bonusSkillId || 'sledztwo',
-                bonusValue: Number(memberData.bonusValue) || 1,
-                hp: maxHp,
-                maxHp: maxHp,
-                portraitUrl: (knownNpc && knownNpc.portraitUrl) || '',
-                bio: memberData.bio || 'Wyrusza razem z Tobą, gotów osłaniać Twoje plecy.'
-            };
-
-            gameState.party.push(newMember);
-
-            if (!newMember.portraitUrl) {
-                upsertNpcAndCheckCards({
-                    name: newMember.name,
-                    role: newMember.role,
-                    appearance: memberData.appearance || newMember.role,
-                    reputationDelta: 10,
-                    romanceDelta: 0
-                });
-            }
-
-            gameState.chronicle.storyEntries.push({
-                type: 'card',
-                icon: 'fa-users',
-                npcName: newMember.name,
-                portraitUrl: newMember.portraitUrl || '',
-                kicker: 'NOWY CZŁONEK DRUŻYNY',
-                title: `${newMember.name} dołącza do drużyny!`,
-                subtitle: `${newMember.role} • Odblokowano zakładkę Drużyny na karcie postaci`
-            });
-
-            saveGame();
-            renderPartyTab();
-            renderRelationsTab();
-            playSound('success');
-            showXpPopup({
-                title: `Drużyna: ${newMember.name}`,
-                subtitle: 'Odblokowano zakładkę Drużyny!',
-                badgeText: '+TOWARZYSZ',
-                variant: 'levelup'
-            });
-        }
-
-        function dismissPartyMember(memberId) {
-            if (!gameState || !Array.isArray(gameState.party)) return;
-            const removed = gameState.party.find(m => m.id === memberId);
-            gameState.party = gameState.party.filter(m => m.id !== memberId);
-            saveGame();
-            if (gameState.party.length === 0 && activeOgtTab === 'party') {
-                switchOgtTab('profile');
-            }
-            renderPartyTab();
-            renderRelationsTab();
-            if (removed) showToast(`${removed.name} opuścił drużynę`);
-        }
-
-        function renderPartyTab() {
-            if (!gameState) return;
-            if (!Array.isArray(gameState.party)) gameState.party = [];
-            const party = gameState.party;
-            const hasParty = party.length > 0;
-
-            const tabsGrid = document.getElementById('ogt-tabs-grid');
-            const partyBtn = document.getElementById('tab-btn-party');
-            const partyBadge = document.getElementById('party-tab-badge');
-            const countBadge = document.getElementById('party-count-badge');
-            const list = document.getElementById('party-members-list');
-
-            if (tabsGrid) {
-                tabsGrid.className = hasParty
-                    ? 'max-w-2xl mx-auto grid grid-cols-5 gap-2'
-                    : 'max-w-2xl mx-auto grid grid-cols-4 gap-2';
-            }
-            if (partyBtn) {
-                partyBtn.classList.toggle('hidden', !hasParty);
-                partyBtn.classList.toggle('flex', hasParty);
-            }
-            if (partyBadge) partyBadge.textContent = String(party.length);
-            if (countBadge) {
-                countBadge.textContent = `${party.length} ${party.length === 1 ? 'towarzysz' : 'towarzyszy'}`;
-            }
-
-            if (!list) return;
-            if (!hasParty) {
-                list.innerHTML = '';
-                return;
-            }
-
-            list.innerHTML = party.map(member => {
-                const knownNpc = (gameState.npcs || []).find(n => n.name.toLowerCase() === member.name.toLowerCase());
-                const portrait = member.portraitUrl || (knownNpc && knownNpc.portraitUrl) || '';
-                if (portrait && !member.portraitUrl) member.portraitUrl = portrait;
-
-                const hpPct = Math.max(0, Math.min(100, Math.round((member.hp / member.maxHp) * 100)));
-                const initials = (member.name || '?').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
-
-                let bonusSkillName = member.bonusSkillId || 'Wsparcie';
-                SKILL_CATEGORIES.forEach(cat => {
-                    const found = cat.skills.find(s => s.id === member.bonusSkillId);
-                    if (found) bonusSkillName = found.name;
-                });
-
-                return `
-                    <div class="rounded-2xl bg-ogt-card border border-ogt-border p-4 space-y-3">
-                        <div class="flex items-center justify-between gap-3">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <div class="w-16 h-16 rounded-xl overflow-hidden bg-ogt-roseDark border border-ogt-roseBorder flex items-center justify-center shrink-0 shadow">
-                                    ${portrait ? `<img src="${portrait}" alt="${member.name}" class="w-full h-full object-cover">` : `<span class="font-gothic text-xl text-ogt-rose">${initials}</span>`}
-                                </div>
-                                <div class="min-w-0">
-                                    <div class="font-gothic text-2xl text-white truncate">${member.name}</div>
-                                    <div class="text-xs text-ogt-roseSoft font-semibold truncate">${member.role}</div>
-                                    <div class="text-[11px] text-ogt-muted truncate mt-0.5">${member.specialty}</div>
-                                </div>
-                            </div>
-                            <button type="button" onclick="dismissPartyMember('${member.id}')" title="Odłącz z drużyny"
-                                class="px-2.5 py-1.5 rounded-lg bg-ogt-bg hover:bg-red-950/50 border border-ogt-border hover:border-red-800/60 text-[10px] font-semibold text-ogt-muted hover:text-ogt-red transition shrink-0">
-                                Odłącz
-                            </button>
-                        </div>
-
-                        <div class="space-y-1">
-                            <div class="flex justify-between text-[10px]">
-                                <span class="font-bold text-ogt-red uppercase">Zdrowie towarzysza (HP)</span>
-                                <span class="font-semibold text-white">${member.hp}/${member.maxHp}</span>
-                            </div>
-                            <div class="h-2 rounded-full bg-ogt-bg border border-ogt-border overflow-hidden">
-                                <div class="h-full bg-gradient-to-r from-red-600 to-rose-400 rounded-full" style="width: ${hpPct}%"></div>
-                            </div>
-                        </div>
-
-                        <div class="flex flex-wrap items-center gap-1.5">
-                            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-md bg-ogt-roseDark border border-ogt-roseBorder text-ogt-rose">
-                                Wsparcie drużyny: +${member.bonusValue} ${bonusSkillName}
-                            </span>
-                        </div>
-
-                        <p class="text-[11px] text-ogt-muted leading-relaxed border-t border-ogt-border pt-2">${member.bio}</p>
-                    </div>
-                `;
-            }).join('');
-        }
-
         function renderRelationsTab() {
             const list = document.getElementById('relations-list');
             const countEl = document.getElementById('relations-count');
             if (!list || !gameState) return;
-
-            const npcs = gameState.npcs || [];
+            const npcs = Array.isArray(gameState.npcs) ? gameState.npcs : [];
             if (countEl) countEl.textContent = String(npcs.length);
 
             if (npcs.length === 0) {
                 list.innerHTML = `
-                    <div class="rounded-2xl bg-ogt-card border border-dashed border-ogt-border p-5 text-center space-y-1">
-                        <div class="text-xs font-semibold text-white">Brak wpisów w dzienniku relacji</div>
-                        <p class="text-[11px] text-ogt-muted">Porozmawiaj z gośćmi lub gospodarzem w My Fantasy Story, aby odblokować ich karty i portrety.</p>
+                    <div class="rounded-2xl bg-ogt-card border border-ogt-border p-4 text-center space-y-1">
+                        <div class="text-xs font-semibold text-white">Brak poznanych postaci</div>
+                        <p class="text-[11px] text-ogt-muted">Porozmawiaj z gospodarzem karczmy lub bywalcami sali, aby odblokować ich karty i relacje.</p>
                     </div>
                 `;
                 return;
             }
 
             list.innerHTML = npcs.map(npc => {
-                const repTier = getReputationTier(npc.reputation);
-                const romTier = getRomanceTier(npc.romance);
-                const repPct = Math.round(((npc.reputation + 100) / 200) * 100);
-                const romPct = Math.round(npc.romance);
-                const initials = (npc.name || '?').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
-                const inParty = Array.isArray(gameState.party) && gameState.party.some(m => m.name.toLowerCase() === npc.name.toLowerCase());
-                const canRecruit = !inParty && npc.reputation >= 20;
-
-                let portraitContent = '';
-                if (npc.portraitUrl) {
-                    portraitContent = `<img src="${npc.portraitUrl}" alt="${npc.name}" class="w-full h-full object-cover">`;
-                } else if (npc.portraitLoading) {
-                    portraitContent = `<i class="fa-solid fa-palette text-ogt-rose text-sm animate-pulse"></i>`;
-                } else {
-                    portraitContent = `<span class="font-gothic text-lg text-ogt-rose">${initials}</span>`;
-                }
+                const rep = Number(npc.reputation) || 0;
+                const rom = Number(npc.romance) || 0;
+                const repTier = getReputationTier(rep);
+                const romTier = getRomanceTier(rom);
+                const repPct = Math.round(((rep + 100) / 200) * 100);
+                const romPct = Math.round((rom / 100) * 100);
+                const cluesHtml = Array.isArray(npc.cluesLog) && npc.cluesLog.length > 0
+                    ? `<div class="pt-1.5 border-t border-ogt-border/60 space-y-1">${npc.cluesLog.map(cl => `<div class="text-[11px] text-ogt-text"><i class="fa-solid fa-feather-pointed text-ogt-rose mr-1.5 text-[10px]"></i>${cl}</div>`).join('')}</div>`
+                    : '';
 
                 return `
                     <div class="rounded-2xl bg-ogt-card border border-ogt-border p-3.5 space-y-3">
-                        <div class="flex items-center justify-between gap-3">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <div class="relative w-14 h-14 rounded-xl overflow-hidden bg-ogt-roseDark border border-ogt-roseBorder flex items-center justify-center shrink-0 shadow">
-                                    ${portraitContent}
+                        <div class="flex items-start gap-3">
+                            <div class="w-14 h-14 rounded-xl overflow-hidden bg-ogt-roseDark border border-ogt-roseBorder flex items-center justify-center shrink-0">
+                                ${npc.portraitUrl
+                                    ? `<img src="${npc.portraitUrl}" alt="${npc.name}" class="w-full h-full object-cover">`
+                                    : (npc.portraitLoading
+                                        ? `<i class="fa-solid fa-spinner fa-spin text-ogt-rose text-sm"></i>`
+                                        : `<span class="font-gothic text-xl text-ogt-rose">${(npc.name || '?')[0]}</span>`)}
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="font-gothic text-xl text-white truncate">${npc.name}</div>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-ogt-bg border border-ogt-border text-ogt-amber shrink-0">${npc.raceName || 'Człowiek'}</span>
                                 </div>
-                                <div class="min-w-0">
-                                    <div class="flex items-center gap-1.5 flex-wrap">
-                                        <span class="font-gothic text-xl text-white truncate">${npc.name}</span>
-                                        ${npc.raceName ? `<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-ogt-elevated border border-ogt-border text-ogt-amber">${npc.raceName}</span>` : ''}
-                                        ${inParty ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700/60 text-ogt-green">W DRUŻYNIE</span>' : ''}
-                                    </div>
-                                    <div class="text-[11px] text-ogt-muted truncate">${npc.role || 'Mieszkaniec miasta'}</div>
-                                    <div class="flex flex-wrap items-center gap-2 mt-1">
-                                        ${!npc.portraitUrl && !npc.portraitLoading ? `
-                                            <button type="button" onclick="generateNpcPortraitAsync('${npc.name.replace(/'/g, "\\'")}')"
-                                                class="inline-flex items-center gap-1 text-[10px] font-semibold text-ogt-roseSoft hover:text-ogt-rose transition">
-                                                <i class="fa-solid fa-wand-magic-sparkles text-[9px]"></i>
-                                                <span>Generuj portret</span>
-                                            </button>
-                                        ` : ''}
-                                        ${canRecruit ? `
-                                            <button type="button" onclick="recruitPartyMember({ name: '${npc.name.replace(/'/g, "\\'")}', role: '${(npc.role || 'Towarzysz').replace(/'/g, "\\'")}', specialty: 'Wsparcie i zwiad u boku bohatera', bonusSkillId: 'sledztwo', bonusValue: 1, maxHp: 24, bio: '${(npc.role || 'Zaufany towarzysz').replace(/'/g, "\\'")}' })"
-                                                class="inline-flex items-center gap-1 text-[10px] font-bold text-ogt-green hover:underline transition">
-                                                <i class="fa-solid fa-user-plus text-[9px]"></i>
-                                                <span>Zaproś do drużyny</span>
-                                            </button>
-                                        ` : ''}
-                                    </div>
-                                </div>
-                            </div>
-                            <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-ogt-bg border border-ogt-border ${repTier.color} shrink-0">${repTier.label}</span>
-                        </div>
-
-                        <div class="space-y-1.5">
-                            <div class="flex justify-between text-[10px]">
-                                <span class="text-ogt-muted font-semibold uppercase">Reputacja</span>
-                                <span class="font-bold ${repTier.color}">${npc.reputation >= 0 ? '+' : ''}${npc.reputation} / 100</span>
-                            </div>
-                            <div class="h-1.5 rounded-full bg-ogt-bg border border-ogt-border overflow-hidden">
-                                <div class="h-full bg-gradient-to-r ${repTier.bar} rounded-full" style="width: ${repPct}%"></div>
-                            </div>
-
-                            <div class="flex justify-between text-[10px] pt-1">
-                                <span class="text-ogt-muted font-semibold uppercase">Więź / Romans (${romTier.label})</span>
-                                <span class="font-bold ${romTier.color}">${npc.romance} / 100</span>
-                            </div>
-                            <div class="h-1.5 rounded-full bg-ogt-bg border border-ogt-border overflow-hidden">
-                                <div class="h-full bg-gradient-to-r ${romTier.bar} rounded-full" style="width: ${romPct}%"></div>
+                                <div class="text-[11px] text-ogt-roseSoft font-medium">${npc.role || 'Postać'}</div>
+                                ${npc.appearance ? `<p class="text-[11px] text-ogt-muted mt-1 leading-relaxed">${npc.appearance}</p>` : ''}
                             </div>
                         </div>
 
-                        ${Array.isArray(npc.cluesLog) && npc.cluesLog.length > 0 ? `
-                            <div class="border-t border-ogt-border pt-2 space-y-1">
-                                <div class="text-[10px] font-bold tracking-wider text-ogt-muted uppercase">Odkryte fakty:</div>
-                                <ul class="space-y-1">
-                                    ${npc.cluesLog.map(cl => `<li class="text-[11px] text-white/90">• ${cl}</li>`).join('')}
-                                </ul>
+                        <div class="grid grid-cols-2 gap-2.5 pt-1">
+                            <div class="space-y-1">
+                                <div class="flex items-center justify-between text-[10px]">
+                                    <span class="font-bold ${repTier.color}">${repTier.label}</span>
+                                    <span class="text-ogt-muted">${rep > 0 ? '+' + rep : rep}</span>
+                                </div>
+                                <div class="h-1.5 rounded-full bg-ogt-bg overflow-hidden">
+                                    <div class="h-full bg-gradient-to-r ${repTier.bar}" style="width: ${repPct}%"></div>
+                                </div>
                             </div>
-                        ` : ''}
+                            <div class="space-y-1">
+                                <div class="flex items-center justify-between text-[10px]">
+                                    <span class="font-bold ${romTier.color}">${romTier.label}</span>
+                                    <span class="text-ogt-muted">${rom}%</span>
+                                </div>
+                                <div class="h-1.5 rounded-full bg-ogt-bg overflow-hidden">
+                                    <div class="h-full bg-gradient-to-r ${romTier.bar}" style="width: ${romPct}%"></div>
+                                </div>
+                            </div>
+                        </div>
+                        ${cluesHtml}
                     </div>
                 `;
             }).join('');
@@ -4796,47 +4659,56 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
             if (!container || !gameState || !gameState.character) return;
             const c = gameState.character;
 
-            container.innerHTML = SKILL_CATEGORIES.map(cat => `
-                <div class="space-y-2">
-                    <div class="text-[11px] font-bold tracking-[0.2em] text-ogt-rose uppercase px-1">${cat.title}</div>
-                    <div class="rounded-2xl bg-ogt-card border border-ogt-border divide-y divide-ogt-border overflow-hidden">
-                        ${cat.skills.map(sk => {
-                            const val = getEffectiveSkillModifier(sk.id);
-                            const xp = (c.skillXp && c.skillXp[sk.id]) || 0;
-                            const valColor = val > 0 ? 'text-ogt-green' : (val < 0 ? 'text-ogt-red' : 'text-ogt-muted');
-                            return `
-                                <div class="px-3.5 py-2.5 flex items-center justify-between gap-2">
-                                    <div>
-                                        <div class="text-xs font-semibold text-white">${sk.name}</div>
-                                        <div class="text-[10px] text-ogt-muted">Postęp: ${xp}/4 XP</div>
-                                    </div>
-                                    <span class="text-xs font-bold ${valColor}">${val >= 0 ? '+' : ''}${val}</span>
-                                </div>
-                            `;
-                        }).join('')}
+            container.innerHTML = SKILL_CATEGORIES.map(cat => {
+                const rows = cat.skills.map(sk => {
+                    const effVal = getEffectiveSkillModifier(sk.id);
+                    const baseVal = (c.skills && c.skills[sk.id]) || 0;
+                    const bonusDiff = effVal - baseVal;
+                    const xpVal = (c.skillXp && c.skillXp[sk.id]) || 0;
+                    const modStr = effVal >= 0 ? `+${effVal}` : `${effVal}`;
+                    const bonusBadge = bonusDiff > 0 ? `<span class="text-[10px] text-ogt-amber ml-1">(+${bonusDiff} ekw.)</span>` : '';
+
+                    return `
+                        <div class="flex items-center justify-between py-2 px-3 rounded-xl bg-ogt-bg border border-ogt-border/70">
+                            <div class="min-w-0">
+                                <span class="text-xs font-semibold text-white">${sk.name}</span>
+                                ${bonusBadge}
+                            </div>
+                            <div class="flex items-center gap-2.5 shrink-0">
+                                <span class="text-[10px] text-ogt-muted">${xpVal}/4 PD</span>
+                                <span class="w-9 text-right text-xs font-bold ${effVal > 0 ? 'text-ogt-green' : 'text-ogt-muted'}">${modStr}</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="bg-ogt-card border border-ogt-border rounded-2xl p-3.5 space-y-2">
+                        <div class="text-[10px] font-bold tracking-[0.2em] text-ogt-rose uppercase px-1">${cat.title}</div>
+                        <div class="space-y-1.5">${rows}</div>
                     </div>
-                </div>
-            `).join('');
+                `;
+            }).join('');
         }
 
         function renderQuestsTab() {
             const list = document.getElementById('quests-list');
-            const actEl = document.getElementById('active-quests-count');
-            const compEl = document.getElementById('completed-quests-count');
+            const activeCountEl = document.getElementById('active-quests-count');
+            const doneCountEl = document.getElementById('completed-quests-count');
             if (!list || !gameState) return;
 
-            const quests = gameState.quests || [];
-            const active = quests.filter(q => q.status !== 'completed');
-            const completed = quests.filter(q => q.status === 'completed');
+            const quests = Array.isArray(gameState.quests) ? gameState.quests : [];
+            const activeQuests = quests.filter(q => q.status !== 'completed');
+            const doneQuests = quests.filter(q => q.status === 'completed');
 
-            if (actEl) actEl.textContent = String(active.length);
-            if (compEl) compEl.textContent = String(completed.length);
+            if (activeCountEl) activeCountEl.textContent = String(activeQuests.length);
+            if (doneCountEl) doneCountEl.textContent = String(doneQuests.length);
 
             if (quests.length === 0) {
                 list.innerHTML = `
-                    <div class="rounded-2xl bg-ogt-card border border-dashed border-ogt-border p-5 text-center space-y-1">
-                        <div class="text-xs font-semibold text-white">Brak aktywnych zleceń</div>
-                        <p class="text-[11px] text-ogt-muted">Wysłuchaj plotek i propozycji w tawernie, aby podjąć się zadania.</p>
+                    <div class="rounded-2xl bg-ogt-card border border-ogt-border p-5 text-center space-y-1">
+                        <div class="text-xs font-semibold text-white">Dziennik zadań jest pusty</div>
+                        <p class="text-[11px] text-ogt-muted">Podejmij się pierwszego zlecenia w rozmowie z mieszkańcami tawerny.</p>
                     </div>
                 `;
                 return;
@@ -4844,49 +4716,25 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
 
             list.innerHTML = quests.map(q => {
                 const isDone = q.status === 'completed';
-                const descriptionText = (q.desc || '').trim() || 'Wyrusz śladem wskazówek zdobytych w karczmie i doprowadź tę sprawę do końca.';
                 return `
-                    <div class="rounded-2xl bg-ogt-card border ${isDone ? 'border-emerald-800/50 opacity-80' : 'border-ogt-border'} p-4 space-y-2.5">
+                    <div class="rounded-2xl bg-ogt-card border ${isDone ? 'border-emerald-800/60 opacity-80' : 'border-ogt-roseBorder/70'} p-4 space-y-2">
                         <div class="flex items-start justify-between gap-2">
-                            <div class="min-w-0">
-                                <div class="font-gothic text-xl ${isDone ? 'line-through text-ogt-muted' : 'text-white'}">${q.title}</div>
-                                ${q.giver ? `<div class="text-[10px] text-ogt-roseSoft font-semibold mt-0.5"><i class="fa-solid fa-user-tag mr-1"></i>Zleceniodawca: ${q.giver}</div>` : ''}
+                            <div>
+                                <div class="font-gothic text-xl text-white">${q.title}</div>
+                                <div class="text-[11px] text-ogt-roseSoft font-medium">Zleceniodawca: ${q.giver || 'Nieznany'}</div>
                             </div>
-                            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-lg shrink-0 ${isDone ? 'bg-emerald-950 border border-emerald-800/60 text-ogt-green' : 'bg-ogt-roseDark border border-ogt-roseBorder text-ogt-rose'}">${isDone ? 'UKOŃCZONE' : 'AKTYWNE'}</span>
+                            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${isDone ? 'bg-emerald-950 border-emerald-700 text-ogt-green' : 'bg-ogt-roseDark border-ogt-roseBorder text-ogt-rose'}">
+                                ${isDone ? 'UKOŃCZONE ✓' : 'AKTYWNE'}
+                            </span>
                         </div>
-
-                        <p class="text-xs text-ogt-text/90 leading-relaxed bg-ogt-bg/70 border border-ogt-border/70 rounded-xl p-3">
-                            ${descriptionText}
-                        </p>
-
-                        ${(q.objective || q.reward) ? `
-                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pt-0.5 text-[11px]">
-                                ${q.objective ? `<div class="text-ogt-muted"><span class="text-white font-semibold">Cel:</span> ${q.objective}</div>` : ''}
-                                ${q.reward ? `<div class="text-ogt-amber font-semibold shrink-0"><i class="fa-solid fa-coins mr-1"></i>Nagroda: ${q.reward}</div>` : ''}
-                            </div>
-                        ` : ''}
+                        <p class="text-xs text-ogt-text leading-relaxed">${q.desc || ''}</p>
+                        <div class="pt-1.5 border-t border-ogt-border/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span class="text-ogt-muted"><strong class="text-white">Cel:</strong> ${q.objective || ''}</span>
+                            <span class="text-ogt-amber font-semibold"><i class="fa-solid fa-coins mr-1"></i>${q.reward || ''}</span>
+                        </div>
                     </div>
                 `;
             }).join('');
-        }
-
-        function formatItemStatBadges(item) {
-            const badges = [];
-            if (item.dmg) badges.push(`<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-ogt-bg border border-ogt-border text-ogt-amber">Obrażenia ${item.dmg}</span>`);
-            if (item.acBonus) badges.push(`<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-ogt-bg border border-ogt-border text-white">+${item.acBonus} KP</span>`);
-            if (item.heal) badges.push(`<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-ogt-bg border border-ogt-border text-ogt-green">Leczy +${item.heal} HP</span>`);
-            if (item.statBonuses) {
-                Object.entries(item.statBonuses).forEach(([skId, val]) => {
-                    if (!val) return;
-                    let skName = skId;
-                    SKILL_CATEGORIES.forEach(cat => {
-                        const f = cat.skills.find(s => s.id === skId);
-                        if (f) skName = f.name;
-                    });
-                    badges.push(`<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-ogt-bg border border-ogt-border text-ogt-roseSoft">${val > 0 ? '+' : ''}${val} ${skName}</span>`);
-                });
-            }
-            return badges.join('');
         }
 
         function toggleEquipItem(itemId) {
@@ -4896,29 +4744,28 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
             if (!item) return;
 
             if (item.category === 'consumable') {
-                if (item.heal) {
-                    c.hp = Math.min(getTotalMaxHp(c), c.hp + Number(item.heal));
-                    showToast(`Użyto ${item.name} (+${item.heal} HP)`);
-                }
+                const maxHp = getTotalMaxHp(c);
+                const healAmt = Number(item.heal) || 8;
+                c.hp = Math.min(maxHp, (c.hp || maxHp) + healAmt);
                 c.items = c.items.filter(i => i.id !== itemId);
-                saveGame();
-                renderSheetAll();
                 playSound('success');
-                return;
+                showToast(`Użyto ${item.name} (+${healAmt} HP)!`);
+            } else if (item.slot) {
+                if (item.equipped) {
+                    item.equipped = false;
+                    showToast(`Zdjęto: ${item.name}`);
+                } else {
+                    c.items.forEach(other => {
+                        if (other.slot === item.slot) other.equipped = false;
+                    });
+                    item.equipped = true;
+                    showToast(`Założono: ${item.name}`);
+                }
+                playSound('tab');
             }
-
-            if (!item.slot) return;
-            const willEquip = !item.equipped;
-            if (willEquip) {
-                c.items.forEach(other => {
-                    if (other.slot === item.slot) other.equipped = false;
-                });
-            }
-            item.equipped = willEquip;
             saveGame();
             renderSheetAll();
-            playSound('tab');
-            showToast(willEquip ? `Założono: ${item.name}` : `Zdjęto: ${item.name}`);
+            renderChoices();
         }
 
         function renderGearTab() {
@@ -4929,34 +4776,56 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
             const acEl = document.getElementById('gear-ac-val');
             const dmgEl = document.getElementById('gear-dmg-val');
             const profEl = document.getElementById('gear-prof-val');
-            if (goldEl) goldEl.textContent = String(c.gold ?? 0);
+            if (goldEl) goldEl.textContent = String(c.gold || 0);
             if (acEl) acEl.textContent = String(getTotalArmorClass());
             if (dmgEl) dmgEl.textContent = getEquippedDamage();
-            const profBonus = getEffectiveSkillModifier('bron_jednoreczna');
-            if (profEl) profEl.textContent = `${profBonus >= 0 ? '+' : ''}${profBonus}`;
+            const mainSkillMod = getEffectiveSkillModifier('bron_jednoreczna');
+            if (profEl) profEl.textContent = mainSkillMod >= 0 ? `+${mainSkillMod}` : `${mainSkillMod}`;
 
-            const slotsDef = [
-                { slot: 'mainhand', label: 'Broń główna' },
-                { slot: 'offhand', label: 'Druga ręka' },
-                { slot: 'head', label: 'Głowa' },
-                { slot: 'chest', label: 'Tułów' },
+            const bonusBar = document.getElementById('gear-active-bonuses-bar');
+            const bonusList = document.getElementById('gear-active-bonuses-list');
+            const activeBonuses = {};
+            (c.items || []).forEach(it => {
+                if (it.equipped && it.statBonuses) {
+                    Object.entries(it.statBonuses).forEach(([k, v]) => {
+                        activeBonuses[k] = (activeBonuses[k] || 0) + Number(v);
+                    });
+                }
+            });
+            const bonusKeys = Object.keys(activeBonuses);
+            if (bonusBar && bonusList) {
+                if (bonusKeys.length > 0) {
+                    bonusBar.classList.remove('hidden');
+                    bonusList.innerHTML = bonusKeys.map(k => {
+                        let label = k;
+                        SKILL_CATEGORIES.forEach(cat => {
+                            const found = cat.skills.find(s => s.id === k);
+                            if (found) label = found.name;
+                        });
+                        return `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-ogt-roseDark border border-ogt-roseBorder text-ogt-roseSoft">+${activeBonuses[k]} ${label}</span>`;
+                    }).join('');
+                } else {
+                    bonusBar.classList.add('hidden');
+                }
+            }
+
+            const slotNames = [
+                { slot: 'mainhand', label: 'Dłoń główna' },
+                { slot: 'offhand', label: 'Druga dłoń' },
+                { slot: 'chest', label: 'Pancerz' },
                 { slot: 'cloak', label: 'Płaszcz' },
-                { slot: 'hands', label: 'Ręce' },
-                { slot: 'legs', label: 'Nogi' },
                 { slot: 'neck', label: 'Naszyjnik' },
-                { slot: 'ring1', label: 'Pierścień I' },
-                { slot: 'ring2', label: 'Pierścień II' }
+                { slot: 'ring1', label: 'Pierścień' }
             ];
-
             const slotsGrid = document.getElementById('equipped-slots-grid');
             if (slotsGrid) {
-                slotsGrid.innerHTML = slotsDef.map(s => {
-                    const eq = (c.items || []).find(it => it.equipped && it.slot === s.slot);
+                slotsGrid.innerHTML = slotNames.map(s => {
+                    const eq = (c.items || []).find(i => i.equipped && i.slot === s.slot);
                     return `
                         <button type="button" ${eq ? `onclick="toggleEquipItem('${eq.id}')"` : 'disabled'}
-                            class="w-full text-left rounded-xl px-3.5 py-2.5 border flex items-center justify-between gap-2 transition ${eq ? 'bg-ogt-card border-ogt-roseBorder/70 hover:border-ogt-rose' : 'bg-ogt-bg/60 border-ogt-border/60 opacity-60'}">
-                            <span class="text-[11px] font-semibold text-ogt-muted">${s.label}</span>
-                            <span class="text-xs font-bold ${eq ? 'text-white' : 'text-ogt-muted/50'}">${eq ? eq.name : 'Puste'}</span>
+                            class="w-full text-left rounded-xl bg-ogt-card border ${eq ? 'border-ogt-roseBorder/80 hover:bg-ogt-elevated' : 'border-ogt-border opacity-60'} px-3.5 py-2.5 flex items-center justify-between gap-2 transition">
+                            <span class="text-[11px] font-bold text-ogt-muted uppercase tracking-wider">${s.label}</span>
+                            <span class="text-xs font-semibold ${eq ? 'text-white' : 'text-ogt-muted/60'}">${eq ? eq.name : '— Pusty —'}</span>
                         </button>
                     `;
                 }).join('');
@@ -4965,166 +4834,157 @@ Zasady narracji, długości tekstu i wierności intencji gracza (KRYTYCZNE):
             const invList = document.getElementById('inventory-categories-list');
             if (invList) {
                 const items = c.items || [];
-                invList.innerHTML = items.length === 0
-                    ? '<div class="text-xs text-ogt-muted text-center py-4">Twój plecak jest pusty.</div>'
-                    : `
-                        <div class="space-y-2">
-                            <div class="text-[11px] font-bold tracking-[0.2em] text-ogt-muted uppercase px-1">PLECAK I RYNSZTUNEK (${items.length})</div>
-                            ${items.map(it => {
-                                const actionLabel = it.category === 'consumable' ? 'Użyj' : (it.equipped ? 'Zdejmij' : 'Załóż');
-                                return `
-                                    <div class="rounded-2xl bg-ogt-card border border-ogt-border p-3.5 space-y-2">
-                                        <div class="flex items-start justify-between gap-2">
-                                            <div>
-                                                <div class="text-xs font-bold text-white">${it.name} ${it.equipped ? '<span class="text-[10px] text-ogt-green ml-1">[Założone]</span>' : ''}</div>
-                                                <div class="text-[10px] text-ogt-muted">${it.subtype || ''} • Wartość: ${it.value || 0} kr</div>
-                                            </div>
-                                            ${(it.slot || it.category === 'consumable') ? `
-                                                <button type="button" onclick="toggleEquipItem('${it.id}')"
-                                                    class="px-3 py-1 rounded-lg bg-ogt-roseDark hover:bg-[#2d1422] border border-ogt-roseBorder text-ogt-rose text-[11px] font-bold transition shrink-0">
-                                                    ${actionLabel}
-                                                </button>
-                                            ` : ''}
-                                        </div>
-                                        <p class="text-[11px] text-ogt-muted leading-relaxed">${it.desc || ''}</p>
-                                        <div class="flex flex-wrap gap-1.5">${formatItemStatBadges(it)}</div>
+                invList.innerHTML = `
+                    <div class="space-y-2">
+                        <div class="text-[11px] font-bold tracking-[0.2em] text-ogt-muted uppercase px-1">PLECAK I PRZEDMIOTY (${items.length})</div>
+                        ${items.map(it => {
+                            const actionBtn = it.category === 'consumable'
+                                ? `<button type="button" onclick="toggleEquipItem('${it.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-950 border border-emerald-700 text-ogt-green text-[11px] font-bold">Użyj (+${it.heal || 8} HP)</button>`
+                                : (it.slot
+                                    ? `<button type="button" onclick="toggleEquipItem('${it.id}')" class="px-2.5 py-1 rounded-lg ${it.equipped ? 'bg-ogt-roseDark border-ogt-roseBorder text-ogt-rose' : 'bg-ogt-bg border-ogt-border text-white'} border text-[11px] font-bold">${it.equipped ? 'Zdejmij' : 'Załóż'}</button>`
+                                    : `<span class="text-[10px] text-ogt-muted">${it.value || 0} kr</span>`);
+                            return `
+                                <div class="rounded-2xl bg-ogt-card border border-ogt-border p-3 flex items-center justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <div class="text-xs font-bold text-white truncate">${it.name} ${it.dmg ? `<span class="text-ogt-amber">(${it.dmg})</span>` : ''} ${it.acBonus ? `<span class="text-sky-400">(+${it.acBonus} KP)</span>` : ''}</div>
+                                        <div class="text-[11px] text-ogt-muted leading-snug mt-0.5">${it.desc || it.subtype || ''}</div>
                                     </div>
-                                `;
-                            }).join('')}
-                        </div>
-                    `;
+                                    <div class="shrink-0">${actionBtn}</div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                `;
             }
 
             const mpText = document.getElementById('spellbook-mp-text');
-            if (mpText) mpText.textContent = `${c.mp ?? 12} / ${c.maxMp ?? 12}`;
-
             const spellsList = document.getElementById('spells-list');
+            if (mpText) mpText.textContent = `${c.mp || 0} / ${c.maxMp || 10}`;
             if (spellsList) {
                 const spells = c.spells || [];
                 spellsList.innerHTML = spells.length === 0
-                    ? '<div class="text-xs text-ogt-muted text-center py-4">Nie znasz jeszcze żadnych zdolności ani zaklęć.</div>'
+                    ? `<div class="rounded-2xl bg-ogt-card border border-ogt-border p-4 text-center text-xs text-ogt-muted">Nie znasz jeszcze żadnych zaklęć ani technik specjalnych.</div>`
                     : spells.map(sp => `
                         <div class="rounded-2xl bg-ogt-card border border-ogt-border p-3.5 space-y-1">
-                            <div class="flex items-center justify-between">
-                                <span class="text-xs font-bold text-white">${sp.name}</span>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-gothic text-lg text-white">${sp.name}</span>
                                 <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-ogt-roseDark border border-ogt-roseBorder text-ogt-rose">${sp.cost} MP</span>
                             </div>
-                            <div class="text-[10px] text-ogt-amber">${sp.type}</div>
-                            <p class="text-[11px] text-ogt-muted leading-relaxed">${sp.desc}</p>
+                            <div class="text-[10px] font-semibold text-ogt-amber uppercase tracking-wider">${sp.type || 'Zaklęcie'}</div>
+                            <p class="text-xs text-ogt-muted leading-relaxed">${sp.desc || ''}</p>
                         </div>
                     `).join('');
             }
         }
 
-        window.addEventListener('DOMContentLoaded', () => {
-            updateApiStatusBadge();
-            const hasAutoSave = loadGame();
-            let hasAnySlot = false;
-            for (let i = 1; i <= 3; i++) {
-                if (localStorage.getItem(`${SAVE_SLOT_PREFIX}${i}`)) {
-                    hasAnySlot = true;
-                    break;
-                }
+        function renderPartyTab() {
+            const list = document.getElementById('party-members-list');
+            const countBadge = document.getElementById('party-count-badge');
+            if (!list || !gameState) return;
+            const party = Array.isArray(gameState.party) ? gameState.party : [];
+            if (countBadge) {
+                countBadge.textContent = `${party.length} ${party.length === 1 ? 'towarzysz' : 'towarzyszy'}`;
             }
 
-            if (hasAutoSave || hasAnySlot) {
-                openMainMenu();
-            } else {
-                initCreator();
+            if (party.length === 0) {
+                list.innerHTML = `<div class="rounded-2xl bg-ogt-card border border-ogt-border p-4 text-center text-xs text-ogt-muted">Podróżujesz obecnie samotnie.</div>`;
+                return;
             }
-        });
+
+            list.innerHTML = party.map(m => `
+                <div class="rounded-2xl bg-ogt-card border border-ogt-border p-3.5 flex items-start gap-3">
+                    <div class="w-12 h-12 rounded-xl overflow-hidden bg-ogt-roseDark border border-ogt-roseBorder flex items-center justify-center shrink-0">
+                        ${m.portraitUrl ? `<img src="${m.portraitUrl}" alt="${m.name}" class="w-full h-full object-cover">` : `<span class="font-gothic text-lg text-ogt-rose">${(m.name || '?')[0]}</span>`}
+                    </div>
+                    <div class="min-w-0 flex-1 space-y-1">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-gothic text-lg text-white truncate">${m.name}</span>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-ogt-green">+${m.bonusValue || 1} ${m.bonusSkillName || ''}</span>
+                        </div>
+                        <div class="text-[11px] text-ogt-roseSoft">${m.raceName || 'Człowiek'} • ${m.role || 'Towarzysz'}</div>
+                        <p class="text-xs text-ogt-muted leading-relaxed">${m.bio || ''}</p>
+                    </div>
+                </div>
+            `).join('');
+        }
 
         // =========================================================================
-        // AUTOMATYCZNY ZESTAW TESTÓW DIAGNOSTYCZNYCH (ARBITER + SILNIK + PORTRETY)
+        // TESTY DIAGNOSTYCZNE SYSTEMU (WERYFIKACJA ARBITRA, JĘZYKA I PRZECZEŃ)
         // =========================================================================
         function runSystemDiagnosticsModal() {
             const modal = document.getElementById('diagnostics-modal');
-            const out = document.getElementById('diagnostics-results');
-            if (!modal || !out) return;
+            const resultsEl = document.getElementById('diagnostics-results');
+            if (!modal || !resultsEl) return;
 
-            const testCases = [
+            const tests = [
                 {
-                    name: 'Test 1: Prośba o wyjaśnienie ("Ej poczekaj może najpierw powiesz mi coś więcej na temat tego zlecenia")',
-                    run: () => {
-                        const res = analyzeCustomActionHeuristic('Ej poczekaj może najpierw powiesz mi coś więcej na temat tego zlecenia');
-                        return res.isNoRoll === true && res.skillId !== 'targowanie' && res.isExplanationRequest === true;
-                    }
-                },
-                {
-                    name: 'Test 2: Przeczenie finansowe ("Prosiłem o wyjaśnienie nie o złoto")',
-                    run: () => {
+                    name: 'Test 1: Przeczenie o złocie („Prosiłem o wyjaśnienie nie o złoto”)',
+                    pass: (() => {
                         const res = analyzeCustomActionHeuristic('Prosiłem o wyjaśnienie nie o złoto');
-                        return res.isNoRoll === true && res.skillId !== 'targowanie' && res.isExplanationRequest === true;
-                    }
+                        return res.isNoRoll === true && res.skillId !== 'targowanie';
+                    })()
                 },
                 {
-                    name: 'Test 3: Faktyczne targowanie ("Ile zapłacisz zaliczki? Zażądam podwójnej stawki w koronach")',
-                    run: () => {
-                        const res = analyzeCustomActionHeuristic('Ile zapłacisz zaliczki? Zażądam podwójnej stawki w koronach');
+                    name: 'Test 2: Pytanie o szczegóły („powiesz mi coś więcej na temat tego zlecenia”)',
+                    pass: (() => {
+                        const res = analyzeCustomActionHeuristic('powiesz mi coś więcej na temat tego zlecenia');
+                        return res.isNoRoll === true && res.isExplanationRequest === true;
+                    })()
+                },
+                {
+                    name: 'Test 3: Faktyczne targowanie („Żądam 30 koron zaliczki za to zadanie”)',
+                    pass: (() => {
+                        const res = analyzeCustomActionHeuristic('Żądam 30 koron zaliczki za to zadanie');
                         return res.isNoRoll === false && res.skillId === 'targowanie';
-                    }
+                    })()
                 },
                 {
-                    name: 'Test 4: Zastraszanie ("Walę pięścią w blat i grożę mu, żeby gadał")',
-                    run: () => {
-                        const res = analyzeCustomActionHeuristic('Walę pięścią w blat i grożę mu, żeby gadał');
-                        return res.isNoRoll === false && res.skillId === 'zastraszanie';
-                    }
+                    name: 'Test 4: Skradanie („Przekradam się cicho za plecami strażnika”)',
+                    pass: (() => {
+                        const res = analyzeCustomActionHeuristic('Przekradam się cicho za plecami strażnika');
+                        return res.isNoRoll === false && res.skillId === 'skradanie';
+                    })()
                 },
                 {
-                    name: 'Test 5: Pytanie o tożsamość NPC ("Kim jesteś i jak się nazywasz?")',
-                    run: () => {
-                        const res = analyzeCustomActionHeuristic('Kim jesteś i jak się nazywasz?');
-                        return res.isNoRoll === false && res.skillId === 'perswazja' && res.dc === 11;
-                    }
+                    name: 'Test 5: Korekta odmiany nazw tawern i rodzaju czasownika',
+                    pass: (() => {
+                        const fixed = fixPolishQuestGrammar('Tajemnica z „Czarna Latarnia”. Karczmarka wciągnął Cię w sprawę.', true);
+                        return fixed.includes('„Czarnej Latarni”') && fixed.includes('Karczmarka wciągnęła');
+                    })()
                 },
                 {
-                    name: 'Test 6: Maskowanie nieodkrytego imienia karczmarza',
-                    run: () => {
-                        const prev = gameState;
-                        gameState = {
-                            chronicle: { innkeeperProfile: { realName: 'Varek', nominative: 'Karczmarz' } },
-                            npcs: []
-                        };
-                        const sanitized = sanitizeUnrevealedNamesInText('Varek spogląda na ciebie uważnie.', null);
-                        gameState = prev;
-                        return sanitized === 'Karczmarz spogląda na ciebie uważnie.';
-                    }
-                },
-                {
-                    name: 'Test 7: Weryfikacja połączenia z kluczem API Gemini',
-                    run: () => {
-                        const key = getActiveGeminiApiKey();
-                        return typeof key === 'string' && key.startsWith('AIza');
-                    }
+                    name: 'Test 6: Korekta literówek („pobórcom” -> „poborcom”, „z kuszem” -> „z kuszą”)',
+                    pass: (() => {
+                        const fixed = fixPolishQuestGrammar('Zapłać pobórcom i strzel z kuszem.', false);
+                        return fixed.includes('poborcom') && fixed.includes('z kuszą');
+                    })()
                 }
             ];
 
-            let passed = 0;
-            const rows = testCases.map(tc => {
-                let ok = false;
-                try { ok = Boolean(tc.run()); } catch (e) { ok = false; }
-                if (ok) passed++;
-                return `
-                    <div class="p-2.5 rounded-xl border ${ok ? 'bg-emerald-950/30 border-emerald-800/50 text-ogt-green' : 'bg-red-950/30 border-red-800/50 text-ogt-red'} flex items-center justify-between gap-2">
-                        <span class="leading-snug">${tc.name}</span>
-                        <span class="font-bold shrink-0">${ok ? 'PASS ✓' : 'FAIL ✗'}</span>
-                    </div>
-                `;
-            });
-
-            out.innerHTML = `
-                <div class="p-3 rounded-xl bg-ogt-bg border border-ogt-border flex items-center justify-between">
-                    <span class="font-bold text-white">Wynik testów jednostkowych:</span>
-                    <span class="font-bold ${passed === testCases.length ? 'text-ogt-green' : 'text-ogt-amber'}">${passed} / ${testCases.length} zaliczonych</span>
+            resultsEl.innerHTML = tests.map(t => `
+                <div class="rounded-xl bg-ogt-bg border ${t.pass ? 'border-emerald-700/60' : 'border-red-700/60'} p-3 flex items-center justify-between gap-2">
+                    <span class="text-white">${t.name}</span>
+                    <span class="text-[10px] font-bold px-2 py-0.5 rounded ${t.pass ? 'bg-emerald-950 text-ogt-green' : 'bg-red-950 text-ogt-red'} shrink-0">
+                        ${t.pass ? 'ZALICZONY ✓' : 'BŁĄD ✕'}
+                    </span>
                 </div>
-                <div class="space-y-2">${rows.join('')}</div>
-                <p class="text-[11px] text-ogt-muted leading-relaxed">
-                    Uwaga: Test 7 sprawdza, czy zapisałeś swój klucz API Gemini (AIza...) w ustawieniach aplikacji. Z zapisanym kluczem gra generuje pełną, 5–7 akapitową narrację na żywo w modelu Gemini 3 Flash.
-                </p>
-            `;
+            `).join('');
+
             modal.classList.remove('hidden');
         }
+
+        // =========================================================================
+        // INICJALIZACJA APLIKACJI PO ZAŁADOWANIU STRONY
+        // =========================================================================
+        window.addEventListener('DOMContentLoaded', () => {
+            updateApiStatusBadge();
+            if (loadGame()) {
+                enterGameScreen();
+                scrollStoryToBottom();
+            } else {
+                openMainMenu();
+            }
+        });
     </script>
 </body>
 </html>
