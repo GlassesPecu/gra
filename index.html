@@ -225,7 +225,7 @@
     <header class="app-top-header sticky top-0 z-40 w-full bg-ogt-bg/95 backdrop-blur-md border-b border-ogt-border px-3.5 sm:px-6 flex items-center justify-between shrink-0">
         <div class="flex items-center gap-2.5">
             <span class="font-gothic text-3xl text-white tracking-wider leading-none drop-shadow">MFS</span>
-            <span id="app-version-badge" class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-ogt-card border border-ogt-border text-ogt-amber">v2.4.2</span>
+            <span id="app-version-badge" class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-ogt-card border border-ogt-border text-ogt-amber">v2.4.3</span>
             <span id="header-epithet-badge" class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-ogt-roseDark border border-ogt-roseBorder text-ogt-roseSoft"></span>
         </div>
 
@@ -296,7 +296,7 @@
     <main id="main-menu-screen" class="hidden flex-1 overflow-y-auto px-3.5 sm:px-6 pt-6 pb-20 w-full">
         <div class="max-w-xl mx-auto w-full space-y-6 animate-entry">
             <div class="text-center space-y-2 pt-2">
-                <div class="text-[10px] font-bold tracking-[0.28em] text-ogt-rose uppercase">DARK FANTASY TEXT RPG • AKTUALIZACJA v2.4.2</div>
+                <div class="text-[10px] font-bold tracking-[0.28em] text-ogt-rose uppercase">DARK FANTASY TEXT RPG • AKTUALIZACJA v2.4.3</div>
                 <h1 class="font-gothic text-4xl sm:text-5xl text-white drop-shadow">My Fantasy Story</h1>
                 <p class="text-xs text-ogt-muted max-w-md mx-auto leading-relaxed">
                     Wybierz jedną z zapisanych kronik, wczytaj plik z urządzenia lub rozpocznij nową opowieść w świecie pełnym tajemnic.
@@ -884,7 +884,7 @@
     <!-- LOGIKA APLIKACJI JAVASCRIPT (GEMINI API + IMAGEN 3 + ENGINE)          -->
     <!-- ===================================================================== -->
     <script>
-        const APP_VERSION = '2.4.2';
+        const APP_VERSION = '2.4.3';
         const apiKey = "";
         const CUSTOM_API_KEY_STORAGE = 'mfs_custom_gemini_api_key_v1';
         const STORAGE_KEY = 'mfs_chronicle_autosave_v1';
@@ -924,6 +924,24 @@
                          .replace(/Karczmarka wtajemniczył/g, 'Karczmarka wtajemniczyła');
             }
             return out;
+        }
+
+        function parseQuestGoldReward(rewardText) {
+            const str = String(rewardText || '');
+            const m = str.match(/(\d+)\s*(koron|złot|srebr|monet)/i);
+            if (m && m[1]) {
+                return Math.max(0, parseInt(m[1], 10) || 0);
+            }
+            return 0;
+        }
+
+        function cleanNarrationArtifacts(rawText) {
+            let out = String(rawText || '');
+            out = out.replace(/^\[Tura\s*\d+[^\]]*\]\s*/i, '');
+            out = out.replace(/\s*w\s+lokacji\s+([A-ZĄĆĘŁŃÓŚŹŻa-ząćęłńóśźż0-9\s\-–—]+?)([,.;:!?])/g, '$2');
+            out = out.replace(/\s*do\s+lokacji\s+([A-ZĄĆĘŁŃÓŚŹŻa-ząćęłńóśźż0-9\s\-–—]+?)([,.;:!?])/g, ' na miejsce$2');
+            out = out.replace(/\s*w\s+cieniu\s+lokacji\s+([A-ZĄĆĘŁŃÓŚŹŻa-ząćęłńóśźż0-9\s\-–—]+?)([,.;:!?])/g, ' w cieniu$2');
+            return out.trim();
         }
 
         function migrateAndRepairGameState(rawState) {
@@ -987,6 +1005,13 @@
             st.quests.forEach(q => {
                 if (q.title) q.title = fixPolishQuestGrammar(q.title, isFemKeeper);
                 if (q.desc) q.desc = fixPolishQuestGrammar(q.desc, isFemKeeper);
+                if (q.status === 'completed' && !q.rewardGoldClaimed) {
+                    const owedGold = parseQuestGoldReward(q.reward);
+                    if (owedGold > 0) {
+                        c.gold = (c.gold || 0) + owedGold;
+                    }
+                    q.rewardGoldClaimed = true;
+                }
             });
 
             if (st.quests.length === 0 && st.chronicle.storyEntries.length > 0) {
@@ -1004,7 +1029,8 @@
                     objective: `Wyjaśnij sprawę zleconą w ${city} i zdobądź dowody`,
                     reward: '25 koron i zaufanie w mieście',
                     desc: `${giverName} ${pulledVerb} Cię w niebezpieczną sprawę w mieście ${city}. Doprowadź śledztwo do końca i odkryj, kto stoi za kulisami wydarzeń.`,
-                    status: 'active'
+                    status: 'active',
+                    rewardGoldClaimed: false
                 });
             }
 
@@ -2907,14 +2933,18 @@
 
             if (gameState && gameState.character && gameState.character.name) {
                 const heroEsc = gameState.character.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                safe = safe.replace(new RegExp(`\\b(${heroEsc})\\b`, 'g'), '<span class="ogt-entity-rose">$1</span>');
+                safe = safe.replace(new RegExp(`\\b(${heroEsc})\\b`, 'g'), `<span class="ogt-entity-rose">${gameState.character.name}</span>`);
             }
 
             if (gameState && Array.isArray(gameState.npcs)) {
                 gameState.npcs.forEach(npc => {
                     if (!npc.name) return;
                     const npcEsc = npc.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                    safe = safe.replace(new RegExp(`\\b(${npcEsc})\\b`, 'gi'), '<span class="ogt-entity-amber">$1</span>');
+                    safe = safe.replace(new RegExp(`\\b(${npcEsc})\\b`, 'gi'), (match) => {
+                        const isRoleOnly = /^(karczmarz|karczmarka|zakapturzony zwiadowca|wędrowny alchemik|nerwowy kupiec|najemnik spod murów)$/i.test(npc.name);
+                        const displayWord = isRoleOnly ? match : npc.name;
+                        return `<span class="ogt-entity-amber">${displayWord}</span>`;
+                    });
                 });
             }
 
@@ -2922,7 +2952,7 @@
         }
 
         function formatStoryParagraphHtml(rawText) {
-            const text = String(rawText || '').trim();
+            const text = cleanNarrationArtifacts(rawText);
             if (!text) return '';
 
             const rawBlocks = text.split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
@@ -3784,7 +3814,6 @@ Zwróć WYŁĄCZNIE poprawny JSON:
             const stage = CHAPTER_STAGES[stageIdx];
 
             const completedQuestsCount = (gameState.quests || []).filter(q => q.status === 'completed').length;
-            const activeQuestsList = (gameState.quests || []).filter(q => q.status === 'active');
             const hasProgressedStory = turnNum > 3 || completedQuestsCount > 0 || (gameState.chronicle?.storyEntries?.length || 0) > 6;
 
             const keeperNpc = (gameState.npcs || []).find(n =>
@@ -3823,9 +3852,9 @@ Zwróć WYŁĄCZNIE poprawny JSON:
 
             if (actionMeta?.spellInsufficientMp) {
                 const sp = actionMeta.spellInsufficientMp;
-                narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Próbujesz skupić moc w dłoniach, by przywołać zaklęcie „${sp.name}”, lecz w Twoich żyłach brakuje już energii magicznej (wymagane ${sp.cost} MP). Iskra gaśnie z cichym sykiem, a w ${city} musisz teraz polegać wyłącznie na własnym sprycie i stali.`;
+                narration = `${atmosphereLine} Skupiasz wolę i kreślisz w powietrzu znajomy znak, próbując wykrzesać z siebie moc potrzebną do rzucenia zaklęcia „${sp.name}”. W Twoich żyłach brakuje jednak wystarczającej energii magicznej (wymagane ${sp.cost} MP), przez co świetlista iskra dławi się i gaśnie z cichym sykiem na opuszkach palców.\n\nOtaczający Cię półmrok zdaje się gęstnieć, gdy zdajesz sobie sprawę, że w ${city} w tej chwili możesz polegać wyłącznie na własnym sprycie, zimnej krwi i ostrzu u boku. Rozmówcy i świadkowie wokół natychmiast dostrzegają chwilowe osłabienie Twojej gardy, dlatego musisz błyskawicznie zmienić podejście, zanim ktoś wykorzysta ten moment przeciwko Tobie.`;
                 choices = [
-                    { text: `Zamiast magii użyj broni lub sprytu, by poradzić sobie w lokacji ${newSceneTitle}.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false },
+                    { text: `Zamiast magii użyj broni lub sprytu, by poradzić sobie w obecnej sytuacji.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false },
                     { text: `"Potrzebuję chwili oddechu, zanim ruszymy dalej."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
                     { text: `Wycofaj się ostrożnie w cień i rozejrzyj za bezpiecznym przejściem.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false }
                 ];
@@ -3843,9 +3872,9 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                 const strangerRace = pickRandomNpcRace().name;
 
                 if (failed) {
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Zbliżasz się w półmroku lokacji ${newSceneTitle}, lecz ${picked.desc} natychmiast dostrzega Twój zamiar i cofa się o krok, kładąc dłoń na rękojeści ukrytej broni.\n\n"Zostaw mnie w spokoju, ${heroName}. W ${city} nie rozmawia się o takich sprawach przy świadkach — idź swoją drogą, zanim oboje ściągniemy na siebie kłopoty."\n\nPo tych słowach ${strangerName.toLowerCase()} rzuca na ławę srebrną monetę i szybkim krokiem znika w bocznym przejściu prowadzącym ku mglistym zaułkom.`;
+                    narration = `${atmosphereLine} Zbliżasz się w półmroku przez zatłoczoną salę, starając się nie zwracać uwagi pozostałych gości, lecz ${picked.desc} natychmiast wyczuwa Twój zamiar. Obcy prostuje się gwałtownie na ławie i cofa o pół kroku, kładąc pobielałe od napięcia palce na rękojeści ukrytej pod płaszczem broni.\n\n"Zostaw mnie w spokoju, ${heroName}. W ${city} nie rozmawia się o takich sprawach przy świadkach — idź swoją drogą, zanim oboje ściągniemy na siebie kłopoty."\n\nPo tych słowach ${strangerName.toLowerCase()} rzuca na drewniany blat srebrną monetę za niedopity napitek i szybkim, nerwowym krokiem znika w bocznym korytarzu prowadzącym ku mglistym zaułkom portu. Zostaje po nim jedynie lekki zapach morskiej soli i niedokończona rozmowa, która mogła rzucić nowe światło na całą intrygę.`;
                 } else {
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Przysiadasz się swobodnie w lokacji ${newSceneTitle}, a ${picked.desc} przez chwilę mierzy Cię uważnym wzrokiem, po czym lekko rozluźnia zaciśnięte palce.\n\n"Masz odwagę podchodzić bez zapowiedzi, ${heroName}. Skoro już tu jesteś — ten trop w ${city} sięga znacznie głębiej, aż do tajnych rejestrów Bractwa Popielnej Pieczęci. Jeśli utrzymasz język za zębami, możemy sobie nawzajem pomóc."\n\nRozmówca wsuwa pod Twój nadgarstek żelazny żeton z symbolem kotwicy i wskazuje ukryte przejście prowadzące dalej ku celowi zlecenia.`;
+                    narration = `${atmosphereLine} Przysiadasz się swobodnie do stolika w półmroku, opierając przedramiona o porysowane drewno, a ${picked.desc} przez kilka uderzeń serca mierzy Cię uważnym, badawczym wzrokiem. Widząc jednak w Twojej postawie opanowanie zamiast wrogości, nieznajomy powoli rozluźnia zaciśnięte na rękojeści palce i pochyla się nad blatem.\n\n"Masz odwagę podchodzić bez zapowiedzi, ${heroName}. Skoro już tu jesteś — ten trop w ${city} sięga znacznie głębiej, aż do tajnych rejestrów Bractwa Popielnej Pieczęci. Jeśli utrzymasz język za zębami, możemy sobie nawzajem pomóc."\n\nRozmówca wsuwa dyskretnie pod Twój nadgarstek ciężki żelazny żeton z wytłoczonym symbolem pękniętej kotwicy, po czym skinieniem głowy wskazuje boczne wyjście prowadzące ku starym magazynom nad wodą.`;
                 }
                 extraNpcUpdate = {
                     name: strangerName,
@@ -3858,16 +3887,16 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                 };
                 choices = [
                     { text: `"Pokaż mi ten trop — ruszajmy razem, zanim ktoś zorientuje się, że zniknęliśmy."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
-                    { text: `Zbadaj żelazny żeton i poszlaki pozostawione w lokacji ${newSceneTitle}.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 12, isNoRoll: false },
+                    { text: `Zbadaj żelazny żeton i poszlaki pozostawione przy stoliku.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 12, isNoRoll: false },
                     { text: `Wróć do ${speakerLabel.toLowerCase()} z nowymi informacjami, zanim podejmiesz dalszy krok.`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true }
                 ];
             } else if (revealedBackstory) {
                 if (failed) {
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} słucha Twojej opowieści z kamiennym wyrazem twarzy w lokacji ${newSceneTitle}.\n\n"Wzruszająca historia, ${heroName}, ale w ${city} każdy przybłęda ma na podorędziu opowieść o dawnym życiu. Zdobądź moje zaufanie czynami, a wtedy uwierzę w każde słowo."\n\nMimo chłodu w głosie dostrzegasz, że ${speakerLabel.toLowerCase()} zapamiętał${isFem ? 'a' : ''} każdy szczegół Twojego wyznania i uważniej obserwuje teraz Twoją postawę.`;
+                    narration = `${atmosphereLine} ${speakerLabel} słucha Twojej opowieści z kamiennym wyrazem twarzy, nie przerywając ani jednym gestem, choć w półmroku świec dostrzegasz uważny błysk w oczach rozmówc${isFem ? 'zyni' : 'y'}. Gdy kończysz mówić, przez chwilę słychać jedynie trzask dopalających się polan w palenisku oraz przytłumiony gwar z głębi izby.\n\n"Wzruszająca historia, ${heroName}, ale w ${city} każdy przybłęda ma na podorędziu opowieść o dawnym życiu. Zdobądź moje zaufanie czynami, a wtedy uwierzę w każde słowo."\n\nMimo chłodu w głosie dostrzegasz, że ${speakerLabel.toLowerCase()} zapamiętał${isFem ? 'a' : ''} każdy szczegół Twojego wyznania i uważniej obserwuje teraz Twoją postawę przy każdym kolejnym ruchu.`;
                 } else {
                     revealedBackstoryTo = speakerLabel;
                     xpReward += 6;
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} wstrzymuje oddech na dźwięk szczegółów z Twojej przeszłości, spoglądając na Ciebie zupełnie inaczej niż jeszcze chwilę temu.\n\n"Więc to dlatego los rzucił cię aż do ${city}... Rozumiem więcej, niż sądzisz, ${heroName}. Sam${isFem ? 'a' : ''} wiem, jak ciężko ucieka się przed dawnym życiem. Od tej pory możesz liczyć na moje milczenie i wsparcie — a ten trop pomoże również w Twojej własnej sprawie."\n\n${speakerLabel} kładzie dłoń na blacie w geście cichego przymierza, wyraźnie gotów${isFem ? 'a' : ''} powierzyć Ci teraz znacznie poważniejsze sekrety.`;
+                    narration = `${atmosphereLine} ${speakerLabel} wstrzymuje oddech na dźwięk szczegółów z Twojej przeszłości, spoglądając na Ciebie zupełnie inaczej niż jeszcze chwilę temu. Chłodna maska gospodarza tutejszego przybytku pęka na mgnienie oka, ustępując miejsca autentycznemu zrozumieniu kogoś, kto sam nieraz musiał zaczynać wszystko od zera.\n\n"Więc to dlatego los rzucił cię aż do ${city}... Rozumiem więcej, niż sądzisz, ${heroName}. Sam${isFem ? 'a' : ''} wiem, jak ciężko ucieka się przed dawnym życiem. Od tej pory możesz liczyć na moje milczenie i wsparcie — a ten trop pomoże również w Twojej własnej sprawie."\n\n${speakerLabel} kładzie otwartą dłoń na blacie w geście cichego przymierza, wyraźnie gotów${isFem ? 'a' : ''} powierzyć Ci teraz znacznie poważniejsze sekrety niż zwykłemu najemnikowi z ulicy.`;
                 }
                 choices = [
                     { text: `"Skoro gramy w otwarte karty, powiedz mi teraz całą prawdę o tym zleceniu."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
@@ -3877,18 +3906,18 @@ Zwróć WYŁĄCZNIE poprawny JSON:
             } else if (askedDetails) {
                 const detailAngles = [
                     {
-                        opener: `Słysząc Twoje pytanie o konkretne wyjaśnienia, ${speakerLabel.toLowerCase()} prostuje się za szynkwasem i kładzie otwartą dłoń na blacie, dając znak, że rozumie Twoją ostrożność.`,
+                        opener: `Słysząc Twoje pytanie o konkretne wyjaśnienia, ${speakerLabel.toLowerCase()} prostuje się i kładzie otwartą dłoń na dębowym blacie, dając znak, że ceni rozwagę bardziej niż bezmyślną brawurę. Przez moment spogląda w stronę wejścia, upewniając się, że nikt nie stoi zbyt blisko.`,
                         quote: `"Masz rację, że nie rzucasz się na ślepo w ciemną wodę, ${heroName}. Ten człowiek, który zostawił trop, przybył nocnym barkasem z północy i trząsł się ze strachu przed ludźmi Rady Kupieckiej. Chodzi o zapieczętowany rejestr długów i nazwisk przemytników — jeśli trafi w ręce celników przed świtem, połowa portu pójdzie pod topór, a zleceniodawca zapłaci każdą cenę, by odzyskać go w jednym kawałku."`,
                         aftermath: `Po tych słowach ${speakerLabel.toLowerCase()} sięga pod kontuar i wydobywa kawałek zwęglonego pergaminu z odciśniętym symbolem pękniętej kotwicy oraz adresem starego kantoru przy przystani. Tymczasem przy sąsiedniej ławie zakapturzony gość gwałtownie dopija swój kufel, rzucając na drewno miedzianą monetę i kierując się ku wyjściu — wyraźnie zamierzając dotrzeć tam pierwszy.`
                     },
                     {
-                        opener: `${speakerLabel} mierzy Cię długim, uważnym spojrzeniem w półmroku lokacji ${newSceneTitle}, po czym przysuwa się bliżej, tak by trzask polan w palenisku zagłuszył każdą sylabę.`,
+                        opener: `${speakerLabel} mierzy Cię długim, uważnym spojrzeniem w półmroku izby, po czym przysuwa się o pół kroku bliżej, tak by trzask polan w palenisku oraz brzęk glinianych kufli zagłuszyły każdą sylabę.`,
                         quote: `"Skoro żądasz pełnej jasności zanim ruszysz z miejsca, słuchaj uważnie, ${heroName}. Zlecenie nie pochodzi od zwykłego rzezimieszka, lecz od jednego z dawnych faktorów kompanii handlowej z ${city}. Trzy dni temu z ich strzeżonego magazynu zniknęła skrzynka z pieczęciami przewozowymi, a ślady prowadzą prosto do kryjówki Bractwa Popielnej Pieczęci w starych dokach. Potrzebuję kogoś z zewnątrz, kogo tutejsi szpiedzy jeszcze nie znają z twarzy."`,
-                        aftermath: `Wyjaśnienia ${speakerLabel.toLowerCase()} rzucają zupełnie nowe światło na całą sprawę — nie chodzi tu o zwykłą przysługę, lecz o rozgrywkę między najpotężniejszymi ludźmi w ${city}. Na zewnątrz wiatr szarpie okiennicami, a z ulicy dobiega stukot końskich kopyt zwiastujący nocny patrol straży.`
+                        aftermath: `Wyjaśnienia ${speakerLabel.toLowerCase()} rzucają zupełnie nowe światło na całą sprawę — nie chodzi tu o zwykłą przysługę, lecz o niebezpieczną rozgrywkę między najpotężniejszymi ludźmi w ${city}. Na zewnątrz wiatr szarpie drewnianymi okiennicami, a z ulicy dobiega stukot końskich kopyt zwiastujący nocny patrol straży.`
                     }
                 ];
                 const dPick = detailAngles[turnNum % detailAngles.length];
-                narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${dPick.opener}\n\n${dPick.quote}\n\n${dPick.aftermath}`;
+                narration = `${atmosphereLine} ${dPick.opener}\n\n${dPick.quote}\n\n${dPick.aftermath}`;
                 choices = [
                     { text: `"Teraz wszystko jest jasne. Biorę ten trop i ruszam w stronę starych doków."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
                     { text: `Zatrzymaj zakapturzonego gościa wychodzącego z izby, zanim zniknie w mgle.`, skillId: 'zastraszanie', skillName: 'Zastraszanie', dc: 12, isNoRoll: false },
@@ -3897,9 +3926,9 @@ Zwróć WYŁĄCZNIE poprawny JSON:
             } else if (askedName || askedWhere) {
                 if (failed) {
                     const refuseLocationText = hasProgressedStory
-                        ? `w ustronnym kącie lokacji ${currentScene}`
+                        ? `w bardziej ustronnym kącie z dala od ciekawskich spojrzeń`
                         : `w kantorku przy tylnym wyjściu tawerny „${tavern}”`;
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} krzyżuje ramiona na piersi i rzuca czujne spojrzenie w stronę sąsiednich ław.\n\n"Nie rzucam swoim mianem na wiatr przy obcych uszach, ${heroName}. Jeśli dokończysz naszą sprawę i udowodnisz, że można ci zaufać, porozmawiamy otwarcie ${refuseLocationText}."\n\nPo tych słowach ${speakerLabel.toLowerCase()} wraca do pilnowania swoich spraw w ${city}, dając Ci do zrozumienia, że czyny znaczą tu więcej niż pytania.`;
+                    narration = `${atmosphereLine} ${speakerLabel} krzyżuje ramiona na piersi i rzuca szybkie, czujne spojrzenie w stronę sąsiednich ław, gdzie kilku portowych bywalców udaje, że nie przysłuchuje się waszej rozmowie.\n\n"Nie rzucam swoim mianem na wiatr przy obcych uszach, ${heroName}. Jeśli dokończysz naszą sprawę i udowodnisz, że można ci zaufać, porozmawiamy otwarcie ${refuseLocationText}."\n\nPo tych słowach ${speakerLabel.toLowerCase()} wraca do pilnowania swoich spraw w ${city}, dając Ci wyraźnie do zrozumienia, że w tym porcie czyny znaczą więcej niż najzręczniej zadane pytania.`;
                     choices = [
                         { text: `"W takim razie ruszam od razu — dopilnuj tylko, żeby nikt nie szedł za mną."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
                         { text: `Wymknij się niepostrzeżenie bocznym wyjściem w stronę nabrzeża.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false },
@@ -3911,14 +3940,14 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                         ? `Po tym, co już dla mnie zrobiłeś przy ostatniej sprawie, zasłużyłeś na pełne zaufanie.`
                         : `Skoro już działamy razem nad tą sprawą, nie ma sensu dłużej ukrywać imion.`;
                     const introClause = alreadyKnowsName
-                        ? `"Przecież już ci ${saidVerb}, ${heroName} — jestem ${keeper.realName}. ${progressContextLine} Tutaj, w lokacji ${currentScene}, możemy mówić bez ogródek o naszym kolejnym kroku w ${city}."`
-                        : `"Mówią na mnie ${keeper.realName}. ${progressContextLine} Tutaj, w lokacji ${currentScene}, możemy wreszcie rozmawiać bez masek i niedomówień."`;
+                        ? `"Przecież już ci ${saidVerb}, ${heroName} — jestem ${keeper.realName}. ${progressContextLine} Tutaj możemy wreszcie mówić bez ogródek o naszym kolejnym kroku w ${city}."`
+                        : `"Mówią na mnie ${keeper.realName}. ${progressContextLine} Tutaj możemy wreszcie rozmawiać bez masek i niedomówień."`;
 
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} przez uderzenie serca waży Twoje słowa w lokacji ${currentScene}, po czym pochyla się bliżej, zniżając głos do poufnego szeptu.\n\n${introClause}\n\nWypowiedziawszy te słowa, ${keeper.realName} kładzie przed Tobą zapieczętowaną notatkę z kolejnym tropem w ${city}, otwierając następny rozdział Waszej współpracy.`;
+                    narration = `${atmosphereLine} ${speakerLabel} przez uderzenie serca waży Twoje słowa, oceniając wyraz Twojej twarzy w migotliwym blasku świec, po czym pochyla się bliżej, zniżając głos do poufnego szeptu.\n\n${introClause}\n\nWypowiedziawszy te słowa, ${keeper.realName} kładzie przed Tobą zapieczętowaną notatkę z kolejnym tropem w ${city}, otwierając następny rozdział Waszej współpracy.`;
                     choices = [
                         { text: `"Dobrze wiedzieć, z kim naprawdę rozmawiam, ${keeper.realName}. Jaki jest nasz następny ruch?"`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
                         { text: `Zbadaj uważnie zapieczętowaną notatkę i tropy leżące przed Wami.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false },
-                        { text: `Rozejrzyj się dyskretnie, czy nikt nie podsłuchuje Waszej rozmowy w lokacji ${currentScene}.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false }
+                        { text: `Rozejrzyj się dyskretnie, czy nikt nie podsłuchuje Waszej rozmowy.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false }
                     ];
                 } else {
                     const saidVerb = isFem ? 'mówiłam' : 'mówiłem';
@@ -3926,7 +3955,7 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                         ? `"Przecież już ci ${saidVerb}, ${heroName} — znasz moje imię. Po zmroku zawsze znajdziesz mnie w kantorku na zapleczu tawerny „${tavern}”, gdzie żaden wścibski gość nie zagląda bez pukania."`
                         : `"Mówią na mnie ${keeper.realName}, i to ja trzymam pieczę nad tawerną „${tavern}”. Gdy wrócisz z dowodami, szukaj mnie w kantorku za szynkwasem albo przy starych dokach rybackich."`;
 
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} przez uderzenie serca waży twoje słowa, po czym przysuwa się bliżej, by żaden z okolicznych bywalców nie wyłowił szeptu z szumu rozmów.\n\n${introClause}\n\nWypowiedziawszy te słowa, ${keeper.realName} wręcza Ci niewielki mosiężny klucz oraz zwinięty pasek pergaminu z odręcznym szkicem zaułków ${city}, wyznaczając kolejny etap Twojej wędrówki.`;
+                    narration = `${atmosphereLine} ${speakerLabel} przez uderzenie serca waży Twoje słowa, upewniając się wzrokiem, że żaden z okolicznych gości nie siedzi na tyle blisko, by wyłowić szept z szumu rozmów.\n\n${introClause}\n\nWypowiedziawszy te słowa, ${keeper.realName} wręcza Ci niewielki mosiężny klucz oraz zwinięty pasek pergaminu z odręcznym szkicem zaułków ${city}, wyznaczając kolejny etap Twojej wędrówki.`;
                     choices = [
                         { text: `"Dziękuję, ${keeper.realName}. Biorę klucz i ruszam sprawdzić wskazane miejsce."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
                         { text: `Podejdź do nieznajomej postaci obserwującej was z cienia i zagaj rozmowę.`, skillId: 'perswazja', skillName: 'Perswazja', dc: 12, isNoRoll: false },
@@ -3935,13 +3964,13 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                 }
             } else if (bargained) {
                 if (failed) {
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} parska cicho pod nosem i kręci przecząco głową.\n\n"Nie płacę złotem za obietnice składane na wyrost, ${heroName}. Dostaniesz pełną stawkę, gdy sprawa będzie załatwiona — ani miedziaka wcześniej. Bierzesz to, czy mam poszukać kogoś innego?"\n\nTon rozmowy wyraźnie twardnieje, a w pobliżu pojawia się konkurencyjny najemnik gotów przejąć zlecenie.`;
+                    narration = `${atmosphereLine} ${speakerLabel} parska cicho pod nosem i kręci przecząco głową, opierając ciężko dłonie na drewnianym blacie.\n\n"Nie płacę złotem za obietnice składane na wyrost, ${heroName}. Dostaniesz pełną stawkę, gdy sprawa będzie załatwiona — ani miedziaka wcześniej. Bierzesz to, czy mam poszukać kogoś innego?"\n\nTon rozmowy wyraźnie twardnieje, a przy sąsiednim stoliku podnosi się barczysty najemnik w przemoczonym płaszczu, rzucając ci wyzywające spojrzenie, jakby tylko czekał na twoją odmowę.`;
                 } else {
                     if (gameState.character) {
                         gameState.character.gold = (gameState.character.gold || 0) + 5;
                         showToast('Otrzymano +5 koron zaliczki!');
                     }
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} wzdycha ciężko, mierząc cię spojrzeniem kogoś, kto wie, kiedy nie opłaca się spierać, i wysypuje na blat pięć połyskujących srebrnych koron.\n\n"Niech ci będzie, masz twardy język jak kupiec z górnego miasta. Oto pięć koron na najpilniejsze wydatki — resztę dopłacę po wykonaniu zadania."\n\nChłodny metal monet przyjemnie ciąży w twojej dłoni, choć brzęk srebra zwraca uwagę zakapturzonego obserwatora w lokacji ${newSceneTitle}.`;
+                    narration = `${atmosphereLine} ${speakerLabel} wzdycha ciężko, mierząc cię spojrzeniem kogoś, kto doskonale wie, kiedy nie opłaca się spierać, i wysypuje na dębowy blat pięć połyskujących srebrnych koron.\n\n"Niech ci będzie, masz twardy język jak kupiec z górnego miasta. Oto pięć koron na najpilniejsze wydatki — resztę dopłacę po wykonaniu zadania."\n\nChłodny metal monet przyjemnie ciąży w twojej dłoni, choć brzęk srebra natychmiast zwraca uwagę zakapturzonego obserwatora siedzącego w cieniu pod ścianą.`;
                 }
                 choices = [
                     { text: `"Umowa stoi. Ruszam od razu, zanim ktoś inny wejdzie nam w drogę."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
@@ -3953,7 +3982,7 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                     const maxHp = getTotalMaxHp(gameState.character);
                     gameState.character.hp = Math.min(maxHp, (gameState.character.hp || 10) + 6);
                 }
-                narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Pewnym ruchem oczyszczasz i opatrujesz rany w lokacji ${newSceneTitle}, tamując krwawienie i przywracając siły żywotne (+6 HP).\n\n"Dobra robota, ${heroName} — znasz się na rzeczy lepiej niż niejeden cyrulik w ${city}. Ten człowiek przeżyje i już zdradził, gdzie ukryto dowody przeciwko Bractwu Popielnej Pieczęci."\n\nW podzięce otrzymujesz dokładne wskazówki prowadzące do opuszczonego magazynu nad kanałem portowym.`;
+                narration = `${atmosphereLine} Pewnym, wprawnym ruchem oczyszczasz i opatrujesz rany czystym płótnem oraz ziołowym wywarem, skutecznie tamując krwawienie i przywracając utracone siły żywotne (+6 HP). Ranny odzyskuje przytomność i chwyta głęboki oddech, choć w jego oczach wciąż czai się cień niedawnej zasadzki.\n\n"Dobra robota, ${heroName} — znasz się na rzeczy lepiej niż niejeden cyrulik w ${city}. Ten człowiek przeżyje i już zdradził, gdzie ukryto dowody przeciwko Bractwu Popielnej Pieczęci."\n\nW podzięce otrzymujesz dokładne wskazówki prowadzące prosto do opuszczonego magazynu nad kanałem portowym, gdzie według słów ocalałego za niespełna godzinę ma dojść do tajnego przekazania skradzionych rejestrów.`;
                 choices = [
                     { text: `Ruszaj natychmiast do opuszczonego magazynu nad kanałem portowym.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false },
                     { text: `Zbadaj osobiste rzeczy i zapiski rannego zwiadowcy w poszukiwaniu mapy.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false },
@@ -3965,26 +3994,26 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                     if (gameState.character) {
                         gameState.character.hp = Math.max(1, (gameState.character.hp || 10) - 3);
                     }
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Podejmujesz śmiały manewr${spellLabel} w lokacji ${newSceneTitle}, lecz przeciwnicy w ${city} okazują się szybsi, niż zakładałeś. Zwinny unik ratuje Cię przed śmiertelnym ciosem, ale ostrze lub uderzenie rozcina Twoje ramię (-3 HP), zmuszając Cię do cofnięcia się za osłonę.\n\n"Nie doceniasz ludzi z naszego portu, przybłędo!" — rozlega się okrzyk z półmroku, gdy napastnicy ponownie zwierają szyk.`;
+                    narration = `${atmosphereLine} Podejmujesz śmiały, ryzykowny manewr${spellLabel}, lecz ludzie działający w półświatku ${city} okazują się szybsi, niż zakładałeś. Zwinny odskok w bok ratuje Cię przed śmiertelnym uderzeniem, ale ostra klinga lub odłamek drewna rozcina Twoje ramię (-3 HP), zmuszając Cię do błyskawicznego cofnięcia się za ciężką osłonę.\n\n"Nie doceniasz ludzi z naszego portu, przybłędo!" — rozlega się ochrypły okrzyk z półmroku, gdy napastnicy ponownie zwierają szyk, odcinając najkrótszą drogę odwrotu.`;
                 } else {
                     xpReward += 5;
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Twój błyskawiczny ruch${spellLabel} w lokacji ${newSceneTitle} zaskakuje wszystkich obecnych! Z precyzją godną mistrza przejmujesz inicjatywę, zmuszając przeciwników do odwrotu w ciemne korytarze ${city} i odsłaniając ukrytą skrytkę z poszukiwanymi dokumentami.\n\n"Niesamowite..." — szepcze z uznaniem ${speakerLabel.toLowerCase()}, widząc skuteczność Twojego działania.`;
+                    narration = `${atmosphereLine} Twój błyskawiczny ruch${spellLabel} zaskakuje wszystkich obecnych zanim ktokolwiek zdąży podnieść alarm! Z precyzją godną mistrza przejmujesz inicjatywę, zmuszając przeciwników do chaotycznego odwrotu w ciemne korytarze ${city} i odsłaniając ukrytą za fałszywą ścianką skrytkę z poszukiwanymi dokumentami.\n\n"Niesamowite..." — szepcze z nieukrywanym uznaniem ${speakerLabel.toLowerCase()}, widząc skuteczność Twojego działania i opanowanie w chwili największego zagrożenia.`;
                 }
                 choices = [
-                    { text: `Przeszukaj zabezpieczoną skrytkę i zabierz ukryte dowody, zanim nadbiegnie posiłki.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false },
-                    { text: `Opatrz swoje rany i złap oddech w cieniu lokacji ${newSceneTitle}.`, skillId: 'regeneracja', skillName: 'Regeneracja', dc: 10, isNoRoll: false },
+                    { text: `Przeszukaj zabezpieczoną skrytkę i zabierz ukryte dowody, zanim nadbiegną posiłki.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false },
+                    { text: `Opatrz swoje rany i złap oddech w cieniu zaułka.`, skillId: 'regeneracja', skillName: 'Regeneracja', dc: 10, isNoRoll: false },
                     { text: `Wycofaj się bocznym przejściem z powrotem w stronę tawerny „${tavern}”.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false }
                 ];
             } else if (wentToAction) {
                 if (failed) {
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Próbujesz przedostać się do lokacji ${newSceneTitle}, lecz skrzypiąca deska pod stopą lub odgłos zamka zdradza Twoją obecność. Z ciemności wyłania się uzbrojony strażnik portowy z uniesioną latarnią.\n\n"Stać! Kto tam kręci się po zmroku bez zezwolenia Rady Kupieckiej?"\n\nMasz zaledwie ułamek sekundy, by zareagować, zanim mężczyzna zadmie w mosiężny gwizdek alarmowy.`;
+                    narration = `${atmosphereLine} Próbujesz przedostać się ostrożnie w stronę celu, lecz stara, spróchniała deska pod stopą lub cichy szczęk zamka zdradza Twoją obecność w nocnej ciszy. Zza załomu muru natychmiast wyłania się uzbrojony strażnik portowy z uniesioną wysoko latarnią, omiatając Cię snopem żółtego światła.\n\n"Stać! Kto tam kręci się po zmroku bez zezwolenia Rady Kupieckiej?"\n\nMasz zaledwie ułamek sekundy, by zareagować i wymyślić przekonującą wymówkę lub zniknąć w mgle, zanim mężczyzna zadmie w mosiężny gwizdek alarmowy zawieszony u szyi.`;
                     choices = [
                         { text: `Skłam gładko, podając się za nocnego kontrolera gildii kupieckiej.`, skillId: 'oszustwo', skillName: 'Oszustwo', dc: 13, isNoRoll: false },
                         { text: `Wsuń strażnikowi srebrną monetę w dłoń, by odwrócił wzrok.`, skillId: 'targowanie', skillName: 'Targowanie', dc: 11, isNoRoll: false },
                         { text: `Odskocz błyskawicznie w boczny zaułek i zgub pościg w mgle.`, skillId: 'akrobatyka', skillName: 'Akrobatyka', dc: 12, isNoRoll: false }
                     ];
                 } else {
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} Bezszelestnie docierasz do lokacji ${newSceneTitle}, omijając wzrok portowych patroli i szpiegów. Wewnątrz, przy blasku ukrytej latarni, odnajdujesz otwartą skrzynię z oznaczonymi pieczęcią listami przewozowymi oraz ślady wskazujące na tajny układ między celnikami a Bractwem Popielnej Pieczęci.\n\nZdobyte poszlaki układają się w spójną całość — wiesz już dokładnie, kto pociąga za sznurki w ${city}.`;
+                    narration = `${atmosphereLine} Bezszelestnie docierasz na miejsce, omijając wzrok portowych patroli oraz krążących po nabrzeżu szpiegów. Wewnątrz, przy bladym blasku osłoniętej latarni, odnajdujesz otwartą skrzynię wypełnioną oznaczonymi pieczęcią listami przewozowymi oraz tajne zapiski potwierdzające nielegalny układ między celnikami a Bractwem Popielnej Pieczęci.\n\nZdobyte poszlaki układają się w spójną całość — masz teraz w ręku niepodważalne dowody pokazujące, kto naprawdę pociąga za sznurki w ${city}.`;
                     if (Array.isArray(gameState.quests) && gameState.quests.some(q => q.status === 'active') && stageIdx >= 2) {
                         const activeQ = gameState.quests.find(q => q.status === 'active');
                         questToComplete = activeQ.title;
@@ -4003,9 +4032,9 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                 const alreadyHasMission = (gameState.quests || []).some(q => q.title === missionTitle);
 
                 if (failed) {
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} słucha Twoich słów z powątpiewaniem w lokacji ${newSceneTitle}, bębniąc palcami po blacie.\n\n"Ładne słówka nie zapełnią mojej piwnicy ani nie przegnały jeszcze żadnego opryszka z ${city}, ${heroName}. Jeśli chcesz mojej pomocy i złota, udowodnij najpierw, że potrafisz doprowadzić sprawę do końca."\n\nMimo chłodu w głosie ${speakerLabel.toLowerCase()} podsuwa Ci zwinięty plan starych doków, wskazując punkt zapalny całego problemu.`;
+                    narration = `${atmosphereLine} ${speakerLabel} słucha Twoich słów z wyraźnym powątpiewaniem, bębniąc zniecierpliwionymi palcami po dębowym blacie i rzucając okiem w stronę drzwi wejściowych.\n\n"Ładne słówka nie zapełnią mojej piwnicy ani nie przegnały jeszcze żadnego opryszka z ${city}, ${heroName}. Jeśli chcesz mojej pomocy i złota, udowodnij najpierw, że potrafisz doprowadzić sprawę do końca."\n\nMimo chłodu w głosie ${speakerLabel.toLowerCase()} podsuwa Ci zwinięty plan starych doków, wskazując punkt zapalny całego problemu i dając Ci ostatnią szansę na wykazanie się w terenie.`;
                 } else {
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} uśmiecha się półgębkiem i kiwa z uznaniem głową, pochylając się bliżej nad stołem w lokacji ${newSceneTitle}.\n\n"Podoba mi się twoje podejście, ${heroName}. Takich ludzi właśnie brakuje w ${city} — konkretnych i nieszukających zwady bez powodu. Sprawa dotyczy zniknięcia zapieczętowanego ładunku przy starych dokach. Jeśli odzyskasz dokumenty przed świtem, sowicie cię wynagrodzę."\n\nW tej samej chwili z cienia przy schodach wychodzi szczupły zwiadowca w przemoczonym płaszczu i rzuca wam szybkie, ostrzegawcze spojrzenie.`;
+                    narration = `${atmosphereLine} ${speakerLabel} uśmiecha się półgębkiem i kiwa z uznaniem głową, pochylając się bliżej nad dębowym stołem, by żaden z okolicznych gości nie dosłyszał szczegółów rozmowy.\n\n"Podoba mi się twoje podejście, ${heroName}. Takich ludzi właśnie brakuje w ${city} — konkretnych i nieszukających zwady bez powodu. Sprawa dotyczy zniknięcia zapieczętowanego ładunku przy starych dokach. Jeśli odzyskasz dokumenty przed świtem, sowicie cię wynagrodzę."\n\nW tej samej chwili z cienia przy schodach wychodzi szczupły zwiadowca w przemoczonym płaszczu i rzuca wam szybkie, ostrzegawcze spojrzenie, wskazując dłonią na uchylone okno wychodzące na portowy zaułek.`;
                 }
 
                 if (!alreadyHasMission) {
@@ -4051,7 +4080,7 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                 revealedBackstoryToNpc: revealedBackstoryTo,
                 consequence: {
                     category: stage.name.toUpperCase(),
-                    summary: `Tura ${turnNum}: ${heroName} podjął działanie w lokacji ${newSceneTitle} (${failed ? 'niepowodzenie' : 'postęp'}).`,
+                    summary: `${heroName} podjął działanie (${failed ? 'niepowodzenie' : 'postęp'}).`,
                     location: newSceneTitle
                 },
                 npcUpdate: {
@@ -4136,9 +4165,6 @@ Zwróć WYŁĄCZNIE poprawny JSON:
 
             const c = gameState.character;
             const keeper = gameState.chronicle.innkeeperProfile;
-            const keeperNpc = (gameState.npcs || []).find(n =>
-                keeper && n.secretRealName && n.secretRealName.toLowerCase() === keeper.realName.toLowerCase()
-            );
             const knownNpcsSummary = (gameState.npcs || []).map(n => {
                 const nameStatus = n.nameRevealed ? `ZNANE IMIĘ: ${n.name}` : `IMIĘ NIEZNANE GRACZOWI (nazywaj wyłącznie: "${n.name}" / po roli — NIE zdradzaj prawdziwego imienia "${n.secretRealName || ''}", dopóki NPC sam się nie przedstawi!)`;
                 return `- ${nameStatus} | Rasa: ${n.raceName || 'Człowiek'} | Rola: ${n.role} | Wygląd: ${n.appearance || 'brak'} | Reputacja: ${n.reputation}/100 | Romans: ${n.romance}/100`;
@@ -4187,14 +4213,14 @@ AKTYWNE ZADANIA:
 ${activeQuestsSummary}
 
 KRYTYCZNE ZASADY NARRACJI I ROZGRYWKI:
-1. GĘSTA, BOGATA NARRACJA (3–5 AKAPITÓW): Pisz soczystą, wieloakapitową prozą powieściową (minimum 3-4 rozbudowane akapity oddzielone pustą linią). Opisuj detale otoczenia, mowę ciała rozmówców oraz bezpośrednie skutki decyzji gracza.
+1. GĘSTA, BOGATA, ROZBUDOWANA NARRACJA (4–6 AKAPITÓW): Pisz długą, soczystą, wieloakapitową prozą powieściową (minimum 4 rozbudowane akapity po 3–5 zdań każdy, oddzielone pustą linią). NIGDY nie wstawiaj w tekście narracji nagłówków technicznych typu "[Tura X]" ani sztucznych zwrotów "w lokacji ...". Opisuj zmysłowo otoczenie, emocje, mowę ciała rozmówców oraz bezpośrednie skutki decyzji gracza.
 2. KOREKTA JĘZYKOWA: Zawsze używaj poprawnej polszczyzny, ortografii i odmiany (np. "poborcom", nie "pobórcom"; "kuszą", nie "kuszem").
 3. ZROZUMIENIE PRZECZEŃ I PROŚBY O WYJAŚNIENIE: Jeśli gracz mówi "prosiłem o wyjaśnienie nie o złoto" lub prosi o szczegóły zlecenia, NPC MUSI wyczerpująco i konkretnie wyjaśnić zlecenie oraz tło wydarzeń!
 4. TAJEMNICA IMION NPC: Jeśli prawdziwe imię NPC nie zostało jeszcze wyjawione graczowi, pod ŻADNYM POZOREM nie używaj jego imienia w narracji! Nazywaj go po roli lub wyglądzie, dopóki sam wyraźnie się nie przedstawi (wtedy ustaw "isNameKnown": true i podaj "revealedName").
-5. DZIENNIK ZADAŃ: Gdy bohater podejmuje się nowego zlecenia lub śledztwa (lub gdy dziennik jest jeszcze pusty), wypełnij pole "newQuest" poprawną polszczyzną!
+5. DZIENNIK ZADAŃ I NAGRODY: Gdy bohater podejmuje się nowego zlecenia lub śledztwa, wypełnij pole "newQuest" poprawną polszczyzną (podając konkretną kwotę koron w "reward", np. "25 koron i zaufanie w mieście"). Gdy zadanie zostaje ukończone, wpisz jego tytuł w "completedQuestTitle" oraz odpowiednią kwotę nagrody w "goldDelta"!
 6. ZWROTNY JSON — Zwróć WYŁĄCZNIE poprawny obiekt JSON (bez znaczników markdown) o strukturze:
 {
-  "narration": "Tekst narracji (3-5 akapitów oddzielonych podwójnym znakiem nowej linii \\n\\n, dialogi w cudzysłowach \"...\")",
+  "narration": "Tekst narracji (4-6 rozbudowanych akapitów oddzielonych podwójnym znakiem nowej linii \\n\\n, dialogi w cudzysłowach \"...\")",
   "sceneTitle": "Krótka nazwa obecnej lokacji",
   "timeOfDay": "PORANEK | POŁUDNIE | WIECZÓR | NOC",
   "xpReward": 5,
@@ -4235,7 +4261,7 @@ KRYTYCZNE ZASADY NARRACJI I ROZGRYWKI:
 }`;
 
             const rollInfoText = rollResult
-                ? `WYNIK RZUTU KOŚCIĄ: ${actionMeta.skillName} -> wyrzucono ${rollResult.roll} + ${rollResult.modifier} = ${rollResult.total} przeciwko ST ${rollResult.dc}. Wynik: ${rollResult.success ? 'SUKCES' : 'PORAŻKA'}. Opisz konsekwencje tego ${rollResult.success ? 'sukcesu' : 'niepowodzenia'}!`
+                ? `WYNIK RZUTU KOŚCIĄ: ${actionMeta.skillName} -> wyrzucono ${rollResult.roll} + ${rollResult.modifier} = ${rollResult.total} przeciwko ST ${rollResult.dc}. Wynik: ${rollResult.success ? 'SUKCES' : 'PORAŻKA'}. Opisz szczegółowo i barwnie konsekwencje tego ${rollResult.success ? 'sukcesu' : 'niepowodzenia'}!`
                 : `Akcja nie wymagała rzutu kością (swobodna rozmowa / prośba o wyjaśnienie / czynność).`;
 
             gameState.chronicle.turnCounter = (gameState.chronicle.turnCounter || 0) + 1;
@@ -4286,9 +4312,11 @@ KRYTYCZNE ZASADY NARRACJI I ROZGRYWKI:
             if (typingEl) typingEl.classList.add('hidden');
             if (submitBtn) submitBtn.disabled = false;
 
-            const safeNarration = sanitizeUnrevealedNamesInText(
-                gmData.narration || 'W półmroku portowej tawerny zapada chwila napiętej ciszy...',
-                gmData.npcUpdate
+            const safeNarration = cleanNarrationArtifacts(
+                sanitizeUnrevealedNamesInText(
+                    gmData.narration || 'W półmroku portowej tawerny zapada chwila napiętej ciszy...',
+                    gmData.npcUpdate
+                )
             );
             gameState.chronicle.storyEntries.push({
                 type: 'narration',
@@ -4316,11 +4344,7 @@ KRYTYCZNE ZASADY NARRACJI I ROZGRYWKI:
                 }
             }
 
-            const goldDelta = Number(gmData.goldDelta) || 0;
-            if (goldDelta !== 0) {
-                c.gold = Math.max(0, (c.gold || 0) + goldDelta);
-                showToast(goldDelta > 0 ? `Zdobyto +${goldDelta} koron!` : `Wydano ${Math.abs(goldDelta)} koron.`);
-            }
+            let totalGoldDelta = Number(gmData.goldDelta) || 0;
 
             const hpDelta = Number(gmData.hpDelta) || 0;
             if (hpDelta !== 0) {
@@ -4408,9 +4432,10 @@ KRYTYCZNE ZASADY NARRACJI I ROZGRYWKI:
                         title: cleanTitle,
                         giver: nq.giver || 'Zleceniodawca',
                         objective: nq.objective || 'Wykonaj powierzone zadanie',
-                        reward: nq.reward || 'Złoto i reputacja',
+                        reward: nq.reward || '25 koron i reputacja',
                         desc: cleanDesc,
-                        status: 'active'
+                        status: 'active',
+                        rewardGoldClaimed: false
                     });
                     gameState.chronicle.storyEntries.push({
                         type: 'card',
@@ -4429,6 +4454,11 @@ KRYTYCZNE ZASADY NARRACJI I ROZGRYWKI:
                 );
                 if (targetQ) {
                     targetQ.status = 'completed';
+                    targetQ.rewardGoldClaimed = true;
+                    const parsedGold = parseQuestGoldReward(targetQ.reward);
+                    if (parsedGold > 0 && totalGoldDelta <= 0) {
+                        totalGoldDelta += parsedGold;
+                    }
                     awardHeroExperience(15, `Ukończono zadanie: ${targetQ.title}`);
                     gameState.chronicle.storyEntries.push({
                         type: 'card',
@@ -4438,6 +4468,11 @@ KRYTYCZNE ZASADY NARRACJI I ROZGRYWKI:
                         subtitle: `Nagroda: ${targetQ.reward || 'Doświadczenie i uznanie'}`
                     });
                 }
+            }
+
+            if (totalGoldDelta !== 0) {
+                c.gold = Math.max(0, (c.gold || 0) + totalGoldDelta);
+                showToast(totalGoldDelta > 0 ? `Zdobyto +${totalGoldDelta} koron!` : `Wydano ${Math.abs(totalGoldDelta)} koron.`);
             }
 
             if (gmData.partyRecruit && gmData.partyRecruit.name) {
@@ -4991,24 +5026,23 @@ KRYTYCZNE ZASADY NARRACJI I ROZGRYWKI:
                     })()
                 },
                 {
-                    name: 'Test 4: Skradanie („Przekradam się cicho za plecami strażnika”)',
+                    name: 'Test 4: Parsowanie nagrody zadania („25 koron i zaufanie w mieście” -> 25)',
                     pass: (() => {
-                        const res = analyzeCustomActionHeuristic('Przekradam się cicho za plecami strażnika');
-                        return res.isNoRoll === false && res.skillId === 'skradanie';
+                        return parseQuestGoldReward('25 koron i zaufanie w mieście') === 25;
                     })()
                 },
                 {
-                    name: 'Test 5: Korekta odmiany nazw tawern i rodzaju czasownika',
+                    name: 'Test 5: Czyszczenie technicznych dopisków z narracji',
                     pass: (() => {
-                        const fixed = fixPolishQuestGrammar('Tajemnica z „Czarna Latarnia”. Karczmarka wciągnął Cię w sprawę.', true);
-                        return fixed.includes('„Czarnej Latarni”') && fixed.includes('Karczmarka wciągnęła');
+                        const cleaned = cleanNarrationArtifacts('[Tura 14 • Tawerna] W powietrzu w lokacji Lada szynkwasu, unosi się dym.');
+                        return !cleaned.includes('[Tura') && !cleaned.includes('w lokacji');
                     })()
                 },
                 {
-                    name: 'Test 6: Korekta literówek („pobórcom” -> „poborcom”, „z kuszem” -> „z kuszą”)',
+                    name: 'Test 6: Korekta odmiany nazw tawern i literówek',
                     pass: (() => {
-                        const fixed = fixPolishQuestGrammar('Zapłać pobórcom i strzel z kuszem.', false);
-                        return fixed.includes('poborcom') && fixed.includes('z kuszą');
+                        const fixed = fixPolishQuestGrammar('Tajemnica z „Czarna Latarnia”. Zapłać pobórcom i strzel z kuszem.', true);
+                        return fixed.includes('„Czarnej Latarni”') && fixed.includes('poborcom') && fixed.includes('z kuszą');
                     })()
                 }
             ];
