@@ -225,7 +225,7 @@
     <header class="app-top-header sticky top-0 z-40 w-full bg-ogt-bg/95 backdrop-blur-md border-b border-ogt-border px-3.5 sm:px-6 flex items-center justify-between shrink-0">
         <div class="flex items-center gap-2.5">
             <span class="font-gothic text-3xl text-white tracking-wider leading-none drop-shadow">MFS</span>
-            <span id="app-version-badge" class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-ogt-card border border-ogt-border text-ogt-amber">v2.4.1</span>
+            <span id="app-version-badge" class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider bg-ogt-card border border-ogt-border text-ogt-amber">v2.4.2</span>
             <span id="header-epithet-badge" class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-ogt-roseDark border border-ogt-roseBorder text-ogt-roseSoft"></span>
         </div>
 
@@ -296,7 +296,7 @@
     <main id="main-menu-screen" class="hidden flex-1 overflow-y-auto px-3.5 sm:px-6 pt-6 pb-20 w-full">
         <div class="max-w-xl mx-auto w-full space-y-6 animate-entry">
             <div class="text-center space-y-2 pt-2">
-                <div class="text-[10px] font-bold tracking-[0.28em] text-ogt-rose uppercase">DARK FANTASY TEXT RPG • AKTUALIZACJA v2.4.1</div>
+                <div class="text-[10px] font-bold tracking-[0.28em] text-ogt-rose uppercase">DARK FANTASY TEXT RPG • AKTUALIZACJA v2.4.2</div>
                 <h1 class="font-gothic text-4xl sm:text-5xl text-white drop-shadow">My Fantasy Story</h1>
                 <p class="text-xs text-ogt-muted max-w-md mx-auto leading-relaxed">
                     Wybierz jedną z zapisanych kronik, wczytaj plik z urządzenia lub rozpocznij nową opowieść w świecie pełnym tajemnic.
@@ -884,7 +884,7 @@
     <!-- LOGIKA APLIKACJI JAVASCRIPT (GEMINI API + IMAGEN 3 + ENGINE)          -->
     <!-- ===================================================================== -->
     <script>
-        const APP_VERSION = '2.4.1';
+        const APP_VERSION = '2.4.2';
         const apiKey = "";
         const CUSTOM_API_KEY_STORAGE = 'mfs_custom_gemini_api_key_v1';
         const STORAGE_KEY = 'mfs_chronicle_autosave_v1';
@@ -962,6 +962,14 @@
             if (!Array.isArray(st.chronicle.storyEntries)) st.chronicle.storyEntries = [];
             if (!Array.isArray(st.chronicle.consequences)) st.chronicle.consequences = [];
             if (!Array.isArray(st.chronicle.playerDecisionsLog)) st.chronicle.playerDecisionsLog = [];
+
+            const estimatedTurnsFromLog = Math.max(
+                st.chronicle.playerDecisionsLog.length,
+                st.chronicle.storyEntries.filter(e => e.type === 'player').length
+            );
+            if (typeof st.chronicle.turnCounter !== 'number' || st.chronicle.turnCounter < estimatedTurnsFromLog) {
+                st.chronicle.turnCounter = estimatedTurnsFromLog;
+            }
 
             if (!Array.isArray(st.npcs)) st.npcs = [];
             if (!Array.isArray(st.party)) st.party = [];
@@ -2923,6 +2931,7 @@
             rawBlocks.forEach(block => {
                 const parts = block.split(/("[^"]+"|„[^”]+”)/g).map(p => p.trim()).filter(Boolean);
                 parts.forEach(part => {
+                    if (/^[.,;:!?…\-–—]+$/.test(part)) return;
                     const isDialogue = (part.startsWith('"') && part.endsWith('"')) || (part.startsWith('„') && part.endsWith('”'));
                     if (isDialogue) {
                         const cleanSpeech = part.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -3094,16 +3103,20 @@
             if (log) {
                 setTimeout(() => {
                     log.scrollTop = log.scrollHeight;
-                }, 40);
+                }, 60);
             }
         }
 
-        function toggleChoicesPanel() {
-            choicesCollapsed = !choicesCollapsed;
+        function setChoicesPanelCollapsed(collapsed) {
+            choicesCollapsed = Boolean(collapsed);
             const body = document.getElementById('choices-collapsible-body');
             const label = document.getElementById('toggle-choices-label');
             if (body) body.classList.toggle('hidden', choicesCollapsed);
             if (label) label.textContent = choicesCollapsed ? 'Pokaż wybory i odpowiedź ▲' : 'Schowaj wybory ▾';
+        }
+
+        function toggleChoicesPanel() {
+            setChoicesPanelCollapsed(!choicesCollapsed);
         }
 
         function renderChoices() {
@@ -3170,6 +3183,7 @@
         function selectChoice(idx) {
             if (isProcessing || !Array.isArray(currentTurnChoices) || !currentTurnChoices[idx]) return;
             const ch = currentTurnChoices[idx];
+            setChoicesPanelCollapsed(true);
             processPlayerTurn(ch.text, ch, false);
         }
 
@@ -3184,6 +3198,8 @@
                 inp.value = '';
                 inp.style.height = 'auto';
             }
+
+            setChoicesPanelCollapsed(true);
 
             const typingEl = document.getElementById('gm-typing-indicator');
             if (typingEl) {
@@ -3762,11 +3778,14 @@ Zwróć WYŁĄCZNIE poprawny JSON:
             const tavern = gameState.chronicle?.tavernName || 'Pod Pękniętym Dzwonem';
             const currentScene = gameState.chronicle?.sceneTitle || 'Sala główna';
 
-            gameState.chronicle.turnCounter = (gameState.chronicle.turnCounter || 0) + 1;
-            const turnNum = gameState.chronicle.turnCounter;
+            const turnNum = Math.max(1, Number(gameState.chronicle.turnCounter) || 1);
             const cyclePos = ((turnNum - 1) % 12) + 1;
             const stageIdx = cyclePos <= 3 ? 0 : (cyclePos <= 6 ? 1 : (cyclePos <= 9 ? 2 : 3));
             const stage = CHAPTER_STAGES[stageIdx];
+
+            const completedQuestsCount = (gameState.quests || []).filter(q => q.status === 'completed').length;
+            const activeQuestsList = (gameState.quests || []).filter(q => q.status === 'active');
+            const hasProgressedStory = turnNum > 3 || completedQuestsCount > 0 || (gameState.chronicle?.storyEntries?.length || 0) > 6;
 
             const keeperNpc = (gameState.npcs || []).find(n =>
                 n.secretRealName && n.secretRealName.toLowerCase() === keeper.realName.toLowerCase()
@@ -3788,7 +3807,10 @@ Zwróć WYŁĄCZNIE poprawny JSON:
             const wentToAction = /schodz|idę|wychodz|ruszam|zaglądam|otwieram|sprawdzam|podchodz|magazyn|piwnic|zauł|nabrzeż|skrad|wytrych/i.test(lower);
 
             const atmosphereLine = stage.atmospheres[turnNum % stage.atmospheres.length];
-            let newSceneTitle = stage.locations[turnNum % stage.locations.length];
+            const shouldMoveScene = wentToAction || combatOrClimb || (!hasProgressedStory && turnNum % 3 === 0);
+            let newSceneTitle = shouldMoveScene
+                ? stage.locations[turnNum % stage.locations.length]
+                : currentScene;
             const newTimeOfDay = stage.times[turnNum % stage.times.length];
 
             let narration = '';
@@ -3874,11 +3896,29 @@ Zwróć WYŁĄCZNIE poprawny JSON:
                 ];
             } else if (askedName || askedWhere) {
                 if (failed) {
-                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} krzyżuje ramiona na piersi i rzuca czujne spojrzenie w stronę sąsiednich ław.\n\n"Nie rzucam swoim mianem na wiatr przy obcych uszach, ${heroName}. Jeśli dokończysz to zlecenie i udowodnisz, że można ci zaufać, odszukasz mnie bez trudu w kantorku przy tylnym wyjściu tawerny „${tavern}”."\n\nPo tych słowach ${speakerLabel.toLowerCase()} wskazuje boczne przejście prowadzące w głąb ${city}, gdzie czekają kolejne ślady do sprawdzenia.`;
+                    const refuseLocationText = hasProgressedStory
+                        ? `w ustronnym kącie lokacji ${currentScene}`
+                        : `w kantorku przy tylnym wyjściu tawerny „${tavern}”`;
+                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} krzyżuje ramiona na piersi i rzuca czujne spojrzenie w stronę sąsiednich ław.\n\n"Nie rzucam swoim mianem na wiatr przy obcych uszach, ${heroName}. Jeśli dokończysz naszą sprawę i udowodnisz, że można ci zaufać, porozmawiamy otwarcie ${refuseLocationText}."\n\nPo tych słowach ${speakerLabel.toLowerCase()} wraca do pilnowania swoich spraw w ${city}, dając Ci do zrozumienia, że czyny znaczą tu więcej niż pytania.`;
                     choices = [
                         { text: `"W takim razie ruszam od razu — dopilnuj tylko, żeby nikt nie szedł za mną."`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
                         { text: `Wymknij się niepostrzeżenie bocznym wyjściem w stronę nabrzeża.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false },
                         { text: `Przyciśnij podejrzanych bywalców przy wejściu, dlaczego tak uważnie się wam przyglądają.`, skillId: 'zastraszanie', skillName: 'Zastraszanie', dc: 13, isNoRoll: false }
+                    ];
+                } else if (hasProgressedStory) {
+                    const saidVerb = isFem ? 'mówiłam' : 'mówiłem';
+                    const progressContextLine = completedQuestsCount > 0
+                        ? `Po tym, co już dla mnie zrobiłeś przy ostatniej sprawie, zasłużyłeś na pełne zaufanie.`
+                        : `Skoro już działamy razem nad tą sprawą, nie ma sensu dłużej ukrywać imion.`;
+                    const introClause = alreadyKnowsName
+                        ? `"Przecież już ci ${saidVerb}, ${heroName} — jestem ${keeper.realName}. ${progressContextLine} Tutaj, w lokacji ${currentScene}, możemy mówić bez ogródek o naszym kolejnym kroku w ${city}."`
+                        : `"Mówią na mnie ${keeper.realName}. ${progressContextLine} Tutaj, w lokacji ${currentScene}, możemy wreszcie rozmawiać bez masek i niedomówień."`;
+
+                    narration = `[Tura ${turnNum} • ${stage.name}] ${atmosphereLine} ${speakerLabel} przez uderzenie serca waży Twoje słowa w lokacji ${currentScene}, po czym pochyla się bliżej, zniżając głos do poufnego szeptu.\n\n${introClause}\n\nWypowiedziawszy te słowa, ${keeper.realName} kładzie przed Tobą zapieczętowaną notatkę z kolejnym tropem w ${city}, otwierając następny rozdział Waszej współpracy.`;
+                    choices = [
+                        { text: `"Dobrze wiedzieć, z kim naprawdę rozmawiam, ${keeper.realName}. Jaki jest nasz następny ruch?"`, skillId: 'perswazja', skillName: 'Perswazja', dc: 0, isNoRoll: true },
+                        { text: `Zbadaj uważnie zapieczętowaną notatkę i tropy leżące przed Wami.`, skillId: 'sledztwo', skillName: 'Śledztwo', dc: 11, isNoRoll: false },
+                        { text: `Rozejrzyj się dyskretnie, czy nikt nie podsłuchuje Waszej rozmowy w lokacji ${currentScene}.`, skillId: 'skradanie', skillName: 'Skradanie', dc: 12, isNoRoll: false }
                     ];
                 } else {
                     const saidVerb = isFem ? 'mówiłam' : 'mówiłem';
@@ -4198,36 +4238,48 @@ KRYTYCZNE ZASADY NARRACJI I ROZGRYWKI:
                 ? `WYNIK RZUTU KOŚCIĄ: ${actionMeta.skillName} -> wyrzucono ${rollResult.roll} + ${rollResult.modifier} = ${rollResult.total} przeciwko ST ${rollResult.dc}. Wynik: ${rollResult.success ? 'SUKCES' : 'PORAŻKA'}. Opisz konsekwencje tego ${rollResult.success ? 'sukcesu' : 'niepowodzenia'}!`
                 : `Akcja nie wymagała rzutu kością (swobodna rozmowa / prośba o wyjaśnienie / czynność).`;
 
+            gameState.chronicle.turnCounter = (gameState.chronicle.turnCounter || 0) + 1;
+
             let gmData = null;
             const activeKey = getActiveGeminiApiKey();
 
             if (activeKey && !actionMeta?.spellInsufficientMp) {
-                try {
-                    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${activeKey}`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            contents: [{
-                                role: 'user',
-                                parts: [{ text: `Ostatnie wpisy kroniki:\n${buildRecentChronicleContext()}\n\nDecyzja gracza: "${playerText}"\n${rollInfoText}` }]
-                            }],
-                            systemInstruction: { parts: [{ text: systemPrompt }] },
-                            generationConfig: {
-                                responseMimeType: 'application/json',
-                                temperature: 0.85
-                            }
-                        })
-                    });
+                const requestPayload = {
+                    contents: [{
+                        role: 'user',
+                        parts: [{ text: `Ostatnie wpisy kroniki:\n${buildRecentChronicleContext()}\n\nDecyzja gracza: "${playerText}"\n${rollInfoText}` }]
+                    }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                    generationConfig: {
+                        responseMimeType: 'application/json',
+                        temperature: 0.85
+                    }
+                };
 
-                    if (!resp.ok) throw new Error('Gemini API HTTP ' + resp.status);
-                    const apiJson = await resp.json();
-                    const rawText = apiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-                    gmData = JSON.parse(rawText);
-                } catch (err) {
-                    console.warn('Gemini GM fallback triggered:', err);
-                    gmData = buildContextualFallbackTurn(playerText, rollResult, actionMeta);
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    try {
+                        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${activeKey}`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(requestPayload)
+                        });
+
+                        if (!resp.ok) throw new Error('Gemini API HTTP ' + resp.status);
+                        const apiJson = await resp.json();
+                        const rawText = apiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+                        gmData = JSON.parse(rawText);
+                        if (gmData && gmData.narration) break;
+                    } catch (err) {
+                        if (attempt === 0) {
+                            await new Promise(r => setTimeout(r, 700));
+                        } else {
+                            console.warn('Gemini GM fallback triggered after retry:', err);
+                        }
+                    }
                 }
-            } else {
+            }
+
+            if (!gmData) {
                 gmData = buildContextualFallbackTurn(playerText, rollResult, actionMeta);
             }
 
